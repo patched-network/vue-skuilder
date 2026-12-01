@@ -458,8 +458,15 @@ export class SessionController<TView = unknown> extends Loggable {
   private _eloLog: SessionEloEvent[] = [];
   private static readonly MAX_LOGGED_ELO_EVENTS = 2000;
 
-  /** Guards `endSession()` against the several termination paths racing it. */
-  private _sessionClosed: boolean = false;
+  /**
+   * The in-flight (or finished) `endSession()`. Set on the first call; every
+   * later call returns it, so the several termination paths racing it (and a
+   * host that wants to wait for the close) all await the same work.
+   */
+  private _endPromise: Promise<void> | null = null;
+
+  /** Resolves once the session doc's first close write (status, tally) is stored. */
+  private _closeWritten: Promise<void> | null = null;
 
   private startTime: Date;
   private endTime: Date;
@@ -1985,24 +1992,43 @@ export class SessionController<TView = unknown> extends Loggable {
   }
 
   /**
-   * End the session and record learning outcomes.
+   * End the session: close its durable record, then record learning outcomes
+   * (a UserOutcomeRecord, if evolutionary orchestration is enabled).
    *
-   * This method aggregates all responses from the session and records a
-   * UserOutcomeRecord if evolutionary orchestration is enabled.
+   * Idempotent: the first call decides the reason, and every call returns
+   * that first call's promise. Called from every `nextCard()` path that
+   * returns null; hosts should also call it with `'abandoned'` when tearing
+   * down mid-session (a no-op if the session already ended naturally).
    */
-  /**
-   * Idempotent. Called from every `nextCard()` path that returns null; hosts
-   * should also call it with `'abandoned'` when tearing down mid-session.
-   */
-  public async endSession(reason: 'closed' | 'abandoned' = 'closed'): Promise<void> {
-    if (this._sessionClosed) return;
-    this._sessionClosed = true;
+  public endSession(reason: 'closed' | 'abandoned' = 'closed'): Promise<void> {
+    if (!this._endPromise) {
+      let markWritten!: () => void;
+      this._closeWritten = new Promise<void>((resolve) => (markWritten = resolve));
+      this._endPromise = this._endSession(reason, markWritten);
+    }
+    return this._endPromise;
+  }
 
+  /**
+   * Resolves once the session's record is stored as closed/abandoned (or the
+   * attempt failed), without waiting for the end-state snapshot or outcome
+   * recording. For a host about to unload the page (an app update, a
+   * navigation that reloads): await this first, or the session stays `open`.
+   * Resolves at once if the session hasn't ended.
+   */
+  public whenSessionRecordClosed(): Promise<void> {
+    return this._closeWritten ?? Promise.resolve();
+  }
+
+  private async _endSession(
+    reason: 'closed' | 'abandoned',
+    markWritten: () => void
+  ): Promise<void> {
     clearInterval(this._intervalHandle);
     setDebugSessionId(undefined);
 
     // Closed even with zero responses — "answered nothing" is itself a finding.
-    await this._closeSessionDoc(reason);
+    await this._closeSessionDoc(reason, markWritten);
 
     if (!this._sessionRecord || this._sessionRecord.length === 0) {
       return;
@@ -2059,18 +2085,35 @@ export class SessionController<TView = unknown> extends Loggable {
     );
   }
 
-  private async _closeSessionDoc(reason: 'closed' | 'abandoned'): Promise<void> {
-    // Ordered behind the open write; it swallows its own errors.
+  /**
+   * Two writes. The first, straight away, has everything held in memory
+   * (status, end time, tally, runs, ELO log). The second adds the host's
+   * end-state snapshot, which can take up to its 3s timeout. The end screen
+   * is up by then, so anything that unloads the page in that window (closing
+   * the app, an update reload on the next navigation) used to leave a
+   * finished session `open`, with no tally. Now it only loses `stateAtEnd`.
+   */
+  private async _closeSessionDoc(
+    reason: 'closed' | 'abandoned',
+    markWritten: () => void
+  ): Promise<void> {
+    // Ordered behind the open write; it swallows its own errors. Without this
+    // the open write (slow: time-boxed snapshot) could land last.
     if (this._openDocPromise) await this._openDocPromise;
 
     const doc = this._sessionDoc;
-    if (!doc) return;
+    if (!doc) {
+      markWritten();
+      return;
+    }
 
     const records = this._sessionRecord.flatMap((r) => r.records);
     const questionRecords = records.filter(isQuestionRecord);
+    const userDB = this.dataLayer.getUserDB();
 
+    let closed: StudySessionDoc;
     try {
-      const closed: StudySessionDoc = {
+      closed = {
         ...doc,
         status: reason,
         endTime: new Date().toISOString(),
@@ -2085,10 +2128,9 @@ export class SessionController<TView = unknown> extends Loggable {
         runs: [...this._runLog],
         eloEvents: [...this._eloLog],
         finalHints: this._sessionHints,
-        stateAtEnd: await this._captureState('end'),
       };
       this._sessionDoc = closed;
-      await this.dataLayer.getUserDB().putStudySession(closed);
+      await userDB.putStudySession(closed);
       this.log(
         `[Session] Session record ${closed._id} -> ${reason} ` +
         `(${closed.tally!.cardsPresented} cards, ${closed.tally!.responses} responses, ` +
@@ -2096,6 +2138,19 @@ export class SessionController<TView = unknown> extends Loggable {
       );
     } catch (e) {
       logger.warn(`[SessionController] Failed to close session record: ${e}`);
+      return;
+    } finally {
+      markWritten();
+    }
+
+    try {
+      const stateAtEnd = await this._captureState('end');
+      if (stateAtEnd === undefined) return;
+      const withState: StudySessionDoc = { ...closed, stateAtEnd };
+      this._sessionDoc = withState;
+      await userDB.putStudySession(withState);
+    } catch (e) {
+      logger.warn(`[SessionController] Failed to add end state to session record: ${e}`);
     }
   }
 }
