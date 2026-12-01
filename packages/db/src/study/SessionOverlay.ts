@@ -99,6 +99,12 @@ export interface SessionDebugTarget {
 export interface ActiveSessionHandle extends SessionDebugTarget {
   /** Extend the session clock by `seconds`. */
   addTime(seconds: number): void;
+  /**
+   * Resolves once the ended session's record is stored as closed (see
+   * `SessionController.whenSessionRecordClosed`). For a host about to unload
+   * the page, e.g. an app-update reload from the end screen.
+   */
+  whenSessionRecordClosed(): Promise<void>;
 }
 
 // ----------------------------------------------------------------------------
