@@ -155,12 +155,14 @@ jobs:
           for package in common db common-ui courseware edit-ui client platform-ui standalone-ui express mcp cli; do
             dir="packages/$package"
             LICENSE_ID=$(node -p "require('./$dir/package.json').license")
-            CONTENTS=$(cd "$dir" && yarn pack --dry-run)
-            if ! grep -qE 'YN0000: LICENSE$' <<< "$CONTENTS"; then
+            # --json: on GitHub Actions yarn forces color, so ANSI codes would
+            # break a grep against the human-readable "YN0000: <file>" lines.
+            CONTENTS=$(cd "$dir" && yarn pack --dry-run --json)
+            if ! grep -qF '{"location":"LICENSE"}' <<< "$CONTENTS"; then
               echo "❌ $package: LICENSE missing from tarball"; exit 1
             fi
             if [[ "$LICENSE_ID" == AGPL-* ]]; then
-              if ! grep -qE 'YN0000: LICENSE-EXCEPTION.md$' <<< "$CONTENTS"; then
+              if ! grep -qF '{"location":"LICENSE-EXCEPTION.md"}' <<< "$CONTENTS"; then
                 echo "❌ $package: LICENSE-EXCEPTION.md missing from tarball (add it to \"files\"?)"; exit 1
               fi
               if ! cmp -s LICENSE "$dir/LICENSE"; then
