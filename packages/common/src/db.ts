@@ -172,6 +172,14 @@ export interface CardRecord {
    * SessionController.
    */
   sessionId?: string;
+  /**
+   * True when this presentation is a same-session re-show of a card already
+   * failed earlier in the session (drawn from the failed queue). The learner
+   * saw the answer minutes ago, so a re-show is not a fresh first attempt:
+   * it moves neither ELO nor the tag buffer, and a correct one doesn't grow
+   * the SRS interval. Absent on first presentations and on older records.
+   */
+  reshow?: true;
 }
 
 export interface QuestionRecord extends CardRecord, Evaluation {

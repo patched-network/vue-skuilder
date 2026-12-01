@@ -518,6 +518,10 @@ export default defineComponent({
       // The single chokepoint every response passes through en route to
       // putCardRecord.
       r.sessionId = this.sessionController?.sessionId;
+      // A card drawn from the failed queue is a re-show of one already failed
+      // this session; stamp it so grading and later reads can tell.
+      const status = this.currentCard.item.status;
+      if (status === 'failed-new' || status === 'failed-review') r.reshow = true;
       this.currentCard.records.push(r);
 
       console.log(`[StudySession] StudySession.processResponse is running...`);
