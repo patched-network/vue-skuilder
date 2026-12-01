@@ -14,6 +14,13 @@ const duration = moment.duration;
  */
 const SLOW_CORRECT_MAX_INTERVAL = 20 * 60 * 60;
 
+/**
+ * Interval (seconds) after a correct same-session re-show (`reshow`): the
+ * learner saw the answer minutes earlier, so the success is not evidence of
+ * retention. Due again next day, with no growth.
+ */
+export const RESHOW_RELEARN_INTERVAL = 20 * 60 * 60;
+
 export interface DocumentUpdater {
   update<T extends PouchDB.Core.Document<object>>(id: string, update: Update<T>): Promise<T>;
 }
@@ -89,6 +96,7 @@ function newQuestionInterval(user: DocumentUpdater, cardHistory: CardHistory<Que
  * Returns the amount of time, in seconds, of the most recent successful
  * interval for this card. An interval is successful if the user answers
  * a question correctly on the first attempt, and not flagged as too slow.
+ * Same-session re-shows (`reshow`) don't count: the answer was just shown.
  *
  * @param cardHistory The record of user attempts with the question
  */
@@ -96,6 +104,7 @@ function lastSuccessfulInterval(cardHistory: QuestionRecord[]): number {
   for (let i = cardHistory.length - 1; i >= 1; i--) {
     if (
       cardHistory[i].priorAttemps === 0 &&
+      !cardHistory[i].reshow &&
       cardHistory[i].isCorrect &&
       cardHistory[i].fluent !== false
     ) {

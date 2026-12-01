@@ -14,6 +14,17 @@ import { SrsService } from './SrsService';
 import { Performance, isTaggedPerformance, TaggedPerformance } from '@vue-skuilder/common';
 
 /**
+ * Whether this response is to a same-session re-show of a card failed earlier
+ * in the session. The record's `reshow` stamp is authoritative; the item's
+ * failed-queue status covers callers that don't stamp.
+ */
+function isReshow(record: QuestionRecord, item: StudySessionItem): boolean {
+  return (
+    record.reshow === true || item.status === 'failed-new' || item.status === 'failed-review'
+  );
+}
+
+/**
  * Parsed performance data for ELO updates.
  */
 interface ParsedPerformance {
@@ -163,6 +174,7 @@ export class ResponseProcessor {
         result = this.processIncorrectResponse(
           cardRecord,
           history,
+          studySessionItem,
           courseRegistrationDoc,
           currentCard,
           courseId,
@@ -210,6 +222,27 @@ export class ResponseProcessor {
     maxSessionViews: number,
     sessionViews: number
   ): ResponseResult {
+    // A same-session re-show (stamped `reshow` from the failed queue) answered
+    // right on its first attempt: the learner was shown this answer minutes
+    // ago, so it's a copy, not recall. No ELO or tag-buffer credit, and SRS
+    // gets a flat relearn instead of interval growth. The card's one graded
+    // event this session was its first presentation.
+    if (cardRecord.priorAttemps === 0 && isReshow(cardRecord, studySessionItem)) {
+      if (!currentCard.card.tags.includes('srs:skip')) {
+        void this.srsService.scheduleRelearn(history, studySessionItem);
+      }
+      logger.info(
+        `[ResponseProcessor] correct re-show of ${cardId}: relearn scheduled, no ELO update`
+      );
+      return {
+        nextCardAction: 'dismiss-success',
+        shouldLoadNextCard: true,
+        isCorrect: true,
+        performanceScore: this.parsePerformance(cardRecord.performance).globalScore,
+        shouldClearFeedbackShadow: true,
+      };
+    }
+
     // Only schedule and update ELO for first-time attempts
     if (cardRecord.priorAttemps === 0) {
       // Schedule the card for future review based on performance (async, non-blocking)
@@ -338,6 +371,7 @@ export class ResponseProcessor {
   private processIncorrectResponse(
     cardRecord: QuestionRecord,
     history: CardHistory<CardRecord>,
+    studySessionItem: StudySessionItem,
     courseRegistrationDoc: CourseRegistrationDoc,
     currentCard: StudySessionRecord,
     courseId: string,
@@ -355,11 +389,15 @@ export class ResponseProcessor {
     // failure land on one response).
     let eloUpdated = false;
 
+    // A same-session re-show was already graded at its first presentation;
+    // failing it again moves nothing (see the correct path).
+    const reshow = isReshow(cardRecord, studySessionItem);
+
     // Update ELO on the first attempt of a presentation — symmetric with the
     // correct path. Previously this was gated on `history.records.length !== 1`,
     // so first-EVER failures were skipped while first-ever successes updated,
     // biasing cold-start ELO upward. See WORKING-first-contact-elo-asymmetry.md.
-    if (cardRecord.priorAttemps === 0) {
+    if (cardRecord.priorAttemps === 0 && !reshow) {
       if (taggedPerformance) {
         // Per-tag ELO update for incorrect response
         this.trackElo(
@@ -397,6 +435,8 @@ export class ResponseProcessor {
         );
       }
       eloUpdated = true;
+    } else if (reshow) {
+      logger.info(`[FirstContactElo] incorrect re-show — no ELO update for ${cardId}`);
     } else {
       logger.info(
         `[FirstContactElo] incorrect retry — no ELO update for ${cardId} ` +
@@ -409,8 +449,9 @@ export class ResponseProcessor {
       if (sessionViews >= maxSessionViews) {
         // Too many session views - dismiss completely with ELO penalty.
         // Skip if this response already updated ELO above, to avoid a double
-        // penalty on the same record (happens when maxAttemptsPerView === 1).
-        if (!eloUpdated) {
+        // penalty on the same record (happens when maxAttemptsPerView === 1),
+        // and on a re-show, whose first presentation already took the penalty.
+        if (!eloUpdated && !reshow) {
           if (taggedPerformance) {
             // Use tagged performance for final failure
             this.trackElo(
@@ -443,8 +484,8 @@ export class ResponseProcessor {
           );
         } else {
           logger.info(
-            `[FirstContactElo] dismiss-failed — ELO already updated this response, ` +
-              `skipping double penalty for ${cardId}`
+            `[FirstContactElo] dismiss-failed — already graded ` +
+              `(${reshow ? 're-show' : 'this response'}), skipping double penalty for ${cardId}`
           );
         }
         return {

@@ -233,7 +233,7 @@ export function pipelineRunStats(
 
     for (const { cardId, record } of recordsBySession.get(session.sessionId) ?? []) {
       const origin = originBySelectedCard.get(cardId);
-      if (!origin || record.priorAttemps !== 0) continue;
+      if (!origin || record.priorAttemps !== 0 || record.reshow) continue;
       const g = gen(origin);
       g.firstAttempts++;
       if (record.isCorrect === true) g.firstAttemptsCorrect++;

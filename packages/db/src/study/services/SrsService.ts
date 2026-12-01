@@ -1,7 +1,7 @@
 import moment from 'moment';
 import { CardHistory, CardRecord, UserDBInterface } from '@db/core';
 import { isReview, StudySessionItem } from '@db/impl/couch';
-import { newInterval } from '../SpacedRepetition';
+import { newInterval, RESHOW_RELEARN_INTERVAL } from '../SpacedRepetition';
 import { logger } from '@db/util/logger';
 
 /**
@@ -34,6 +34,28 @@ export class SrsService {
     item: StudySessionItem
   ): Promise<void> {
     const nextInterval = newInterval(this.user, history);
+    await this.schedule(history, item, nextInterval);
+  }
+
+  /**
+   * Schedule a flat relearn review after a correct same-session re-show,
+   * without the interval rule: a copy of an answer seen minutes ago earns no
+   * growth, but the card must stay in SRS (a failed new card has no review
+   * otherwise) and a failed review's old due doc is replaced.
+   */
+  public async scheduleRelearn(
+    history: CardHistory<CardRecord>,
+    item: StudySessionItem
+  ): Promise<void> {
+    logger.info(`[SrsService] Re-show relearn: ${item.cardID} due in ${RESHOW_RELEARN_INTERVAL}s`);
+    await this.schedule(history, item, RESHOW_RELEARN_INTERVAL);
+  }
+
+  private async schedule(
+    history: CardHistory<CardRecord>,
+    item: StudySessionItem,
+    nextInterval: number
+  ): Promise<void> {
     const nextReviewTime = moment.utc().add(nextInterval, 'seconds');
 
     if (isReview(item)) {
