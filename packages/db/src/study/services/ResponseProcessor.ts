@@ -435,6 +435,12 @@ export class ResponseProcessor {
         );
       }
       eloUpdated = true;
+
+      // A card failed again and again is rested instead of staying due (it is
+      // a no-op unless the card is a leech). See SpacedRepetition LEECHES.
+      if (!currentCard.card.tags.includes('srs:skip')) {
+        void this.srsService.scheduleLeechRest(history, studySessionItem);
+      }
     } else if (reshow) {
       logger.info(`[FirstContactElo] incorrect re-show — no ELO update for ${cardId}`);
     } else {
