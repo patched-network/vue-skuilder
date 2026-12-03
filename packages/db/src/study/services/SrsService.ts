@@ -1,7 +1,13 @@
 import moment from 'moment';
 import { CardHistory, CardRecord, UserDBInterface } from '@db/core';
 import { isReview, StudySessionItem } from '@db/impl/couch';
-import { newInterval, RESHOW_RELEARN_INTERVAL } from '../SpacedRepetition';
+import { areQuestionRecords } from '@db/core/util';
+import {
+  isLeech,
+  leechRestInterval,
+  newInterval,
+  RESHOW_RELEARN_INTERVAL,
+} from '../SpacedRepetition';
 import { logger } from '@db/util/logger';
 
 /**
@@ -47,8 +53,47 @@ export class SrsService {
     history: CardHistory<CardRecord>,
     item: StudySessionItem
   ): Promise<void> {
+    // A leech was rested when its real first attempt failed this session
+    // (scheduleLeechRest). Re-shows aren't real views, so the test still holds
+    // and the rest stands; a relearn here would bring it back tomorrow.
+    if (areQuestionRecords(history) && isLeech(history.records)) {
+      logger.info(`[SrsService] Re-show of rested leech ${item.cardID}: rest stands, no relearn`);
+      return;
+    }
     logger.info(`[SrsService] Re-show relearn: ${item.cardID} due in ${RESHOW_RELEARN_INTERVAL}s`);
     await this.schedule(history, item, RESHOW_RELEARN_INTERVAL);
+  }
+
+  /**
+   * After a real first-attempt failure: if the card is a leech, rest it
+   * (replacing any due review) and count the rest. Otherwise nothing; a failed
+   * card stays due as before. See SpacedRepetition LEECHES.
+   */
+  public async scheduleLeechRest(
+    history: CardHistory<CardRecord>,
+    item: StudySessionItem
+  ): Promise<void> {
+    if (!areQuestionRecords(history) || !isLeech(history.records)) return;
+
+    const priorRests = history.leechRests ?? 0;
+    const interval = leechRestInterval(priorRests);
+    logger.info(
+      `[SrsService] Leech rest: ${item.cardID} n=${priorRests} ` +
+        `${(interval / 86400).toFixed(1)}d`
+    );
+
+    this.user
+      .update<CardHistory<CardRecord>>(history._id, (h) => ({
+        ...h,
+        leechRests: (h.leechRests ?? 0) + 1,
+      }))
+      .catch((e) => {
+        logger.warn(
+          `[SrsService] Failed to count leech rest for ${history._id}: ${e?.message ?? e}`
+        );
+      });
+
+    await this.schedule(history, item, interval);
   }
 
   private async schedule(

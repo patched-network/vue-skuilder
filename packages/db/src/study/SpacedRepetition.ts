@@ -21,6 +21,52 @@ const SLOW_CORRECT_MAX_INTERVAL = 20 * 60 * 60;
  */
 export const RESHOW_RELEARN_INTERVAL = 20 * 60 * 60;
 
+// ============================================================================
+// LEECHES
+// ============================================================================
+//
+// A leech is a card the learner keeps failing. Left alone, a failed card stays
+// due and comes back every session to be failed again (fail, re-show, relearn
+// in 20h, fail): drill on the one item they can't yet do. Instead a leech is
+// rested on each real failure, for LEECH_REST_BASE_DAYS · 1.5ⁿ days, n being
+// the times it has already been rested (`CardHistory.leechRests`). It returns
+// due as a probe: a hit schedules normally, a miss rests it again, longer.
+//
+// Real views only: a first attempt (`priorAttemps === 0`) that isn't a
+// same-session re-show. Retries and re-shows say nothing new.
+//
+// ============================================================================
+
+/** Real views considered by the leech test, most recent first. */
+export const LEECH_WINDOW = 5;
+/** Misses among the last {@link LEECH_WINDOW} real views that make a leech. */
+export const LEECH_MIN_MISSES = 3;
+/** First rest, in days. */
+export const LEECH_REST_BASE_DAYS = 3;
+/** Growth per prior rest. */
+export const LEECH_REST_GROWTH = 1.5;
+/** Longest rest, in days. */
+export const LEECH_REST_MAX_DAYS = 60;
+
+/**
+ * Whether the card is a leech: at least {@link LEECH_MIN_MISSES} misses in its
+ * last {@link LEECH_WINDOW} real views (records in time order, current last).
+ */
+export function isLeech(records: QuestionRecord[]): boolean {
+  const real = records.filter((r) => r.priorAttemps === 0 && !r.reshow);
+  const recent = real.slice(-LEECH_WINDOW);
+  return recent.filter((r) => !r.isCorrect).length >= LEECH_MIN_MISSES;
+}
+
+/** Rest in seconds for a leech already rested `priorRests` times. */
+export function leechRestInterval(priorRests: number): number {
+  const days = Math.min(
+    LEECH_REST_MAX_DAYS,
+    LEECH_REST_BASE_DAYS * Math.pow(LEECH_REST_GROWTH, Math.max(0, priorRests))
+  );
+  return days * 24 * 60 * 60;
+}
+
 export interface DocumentUpdater {
   update<T extends PouchDB.Core.Document<object>>(id: string, update: Update<T>): Promise<T>;
 }
