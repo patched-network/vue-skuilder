@@ -317,19 +317,22 @@ export default defineComponent({
   font-size: 24px;
 }
 
+/* Board is 400px max, shrinking to fit narrow (mobile) viewports.
+   useChessgroundBounds redraws Chessground on size changes. */
 .puzzle-board-wrapper {
   display: flex;
-  align-items: center;
-  width: 440px;
+  align-items: stretch;
+  width: 100%;
+  max-width: 430px;
 }
 
 .puzzle-ranks-labels {
   display: flex;
+  flex: 0 0 20px;
   flex-direction: column;
-  justify-content: center;
-  /* width: 0px; */
-  height: 400px;
   margin-right: 10px;
+  /* match .puzzle-files-labels height so ranks align with the board only */
+  padding-bottom: 20px;
 }
 
 .puzzle-ranks-labels.reversed {
@@ -337,7 +340,7 @@ export default defineComponent({
 }
 
 .puzzle-ranks-labels div {
-  height: 50px;
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -345,7 +348,9 @@ export default defineComponent({
 
 .puzzle-board-and-files {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
 }
 
 .puzzle-files-labels {
@@ -359,14 +364,14 @@ export default defineComponent({
 }
 
 .puzzle-files-labels div {
-  width: 50px;
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 #cg {
-  width: 400px;
-  height: 400px;
+  width: 100%;
+  aspect-ratio: 1;
 }
 </style>

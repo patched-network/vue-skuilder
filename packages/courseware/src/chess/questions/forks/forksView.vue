@@ -294,7 +294,8 @@ watch(
 
 <style scoped>
 .forks-board-container {
-  width: 400px;
+  width: 100%;
+  max-width: 400px;
   margin: 20px auto;
 }
 
