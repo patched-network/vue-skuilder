@@ -3,17 +3,7 @@
     <p class="text-h5">
       Make the best move for {{ playerColor === 'cg-white' ? 'White ♖♘♗♕♔♗♘♖' : 'Black ♜♞♝♚♛♝♞♜' }}:
     </p>
-    <div class="puzzle-board-wrapper">
-      <div class="puzzle-ranks-labels">
-        <div v-for="rank in 8" :key="rank">{{ playerColor === 'cg-white' ? 9 - rank : rank }}</div>
-      </div>
-      <div class="puzzle-board-and-files">
-        <div id="cg" ref="boardElement"></div>
-        <div class="puzzle-files-labels">
-          <div v-for="file in files" :key="file">{{ file }}</div>
-        </div>
-      </div>
-    </div>
+    <div id="cg" ref="boardElement"></div>
     <div v-if="showPromotionDialog" class="puzzle-promotion-dialog">
       <button v-for="piece in promotionPieces" :key="piece.value" @click="handlePromotion(piece.value)">
         {{ playerColor === 'cg-white' ? piece.whiteSymbol : piece.blackSymbol }}
@@ -24,7 +14,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, onMounted, onUnmounted, PropType } from 'vue';
+import { defineComponent, ref, onMounted, onUnmounted, PropType } from 'vue';
 import { Chessground } from '../../chessground/chessground';
 import { Key } from '../../chessground/types';
 import { Api as cgAPI } from '../../chessground/api';
@@ -117,12 +107,6 @@ export default defineComponent({
       { value: 'b', name: 'Bishop', whiteSymbol: '♗', blackSymbol: '♝' },
       { value: 'n', name: 'Knight', whiteSymbol: '♘', blackSymbol: '♞' },
     ];
-
-    // Computed
-    const files = computed(() => {
-      const filesList = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-      return playerColor.value === 'cg-white' ? filesList : filesList.reverse();
-    });
 
     // Methods
     const isPromotionPiece = (p?: string): p is PromotionPiece => {
@@ -237,7 +221,7 @@ export default defineComponent({
         },
         fen: chessEngine.value.fen(),
         orientation: playerColor.value,
-        coordinates: false,
+        coordinates: true,
         animation: {
           duration: ANIM_DELAY,
           enabled: true,
@@ -262,7 +246,6 @@ export default defineComponent({
     return {
       boardElement,
       playerColor,
-      files,
       showPromotionDialog,
       promotionPieces,
       handlePromotion,
@@ -317,56 +300,18 @@ export default defineComponent({
   font-size: 24px;
 }
 
-.puzzle-board-wrapper {
-  display: flex;
-  align-items: center;
-  width: 440px;
-}
-
-.puzzle-ranks-labels {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  /* width: 0px; */
-  height: 400px;
-  margin-right: 10px;
-}
-
-.puzzle-ranks-labels.reversed {
-  flex-direction: column-reverse;
-}
-
-.puzzle-ranks-labels div {
-  height: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.puzzle-board-and-files {
-  display: flex;
-  flex-direction: column;
-}
-
-.puzzle-files-labels {
-  display: flex;
-  justify-content: center;
-  height: 20px;
-}
-
-.puzzle-files-labels.reversed {
-  flex-direction: row-reverse;
-}
-
-.puzzle-files-labels div {
-  width: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* Board side = smallest of: card width, viewport height minus the
+   prompt/session chrome around it, and a desktop cap. Coordinates are
+   drawn inside the board by Chessground and scale with it.
+   useChessgroundBounds redraws Chessground on size changes. */
 #cg {
-  width: 400px;
-  height: 400px;
+  width: min(100%, calc(100dvh - 220px), 600px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  container-type: inline-size;
+}
+
+#cg coords {
+  font-size: max(9px, 2.5cqi);
 }
 </style>

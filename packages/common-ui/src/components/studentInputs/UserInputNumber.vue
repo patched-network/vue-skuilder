@@ -9,6 +9,7 @@
       toggle-keys="[13,32]"
       class="text-h5"
       :rules="[isNumeric]"
+      :inputmode="inputmode"
       @keyup.enter="submitAnswer(makeNumeric(answer))"
     ></v-text-field>
   </v-container>
@@ -33,6 +34,18 @@ export default defineComponent({
   ref: {} as InputNumberRefs,
 
   extends: UserInput,
+
+  props: {
+    /**
+     * Virtual-keyboard hint for the underlying <input>. Defaults to a digit
+     * pad; pass 'text' when answers can be negative (iOS's numeric pad has
+     * no minus key).
+     */
+    inputmode: {
+      type: String,
+      default: 'numeric',
+    },
+  },
 
   methods: {
     mounted(this: InputNumberInstance) {

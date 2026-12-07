@@ -17,7 +17,7 @@
 
       <br /><br />
 
-      {{ variable }} = <UserInputNumber v-model="answer" />
+      {{ variable }} = <UserInputNumber v-model="answer" inputmode="text" />
     </template>
   </div>
 </template>
