@@ -14,6 +14,7 @@
         :class="`input${a}${i}`"
         v-model="answer[i]"
         type="text"
+        inputmode="numeric"
         :autofocus="i === 0"
         @keyup="track(i)"
       />
