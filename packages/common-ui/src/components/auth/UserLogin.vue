@@ -106,6 +106,8 @@ const errorMessage = ref('Username or password was incorrect.');
 const BAD_CREDENTIALS_MSG = 'Username or password was incorrect.';
 const LOGIN_UNAVAILABLE_MSG =
   'Login is temporarily unavailable. Please try again in a moment.';
+// The login server itself didn't answer: most often the device is offline.
+const LOGIN_UNREACHABLE_MSG = "Couldn't reach the server. Check your connection and try again.";
 const user = ref<UserDBInterface | undefined>(undefined);
 
 const loginRoute = computed(() => route.name === 'login');
@@ -165,7 +167,20 @@ const login = async () => {
     }
 
     if (!user.value) throw new Error('[UserLogin] No current user');
-    await user.value.login(loginName, password.value);
+    // login() reports a refused or failed login in its result rather than
+    // throwing, so check it: going on would treat the failure as a login.
+    const result = await user.value.login(loginName, password.value);
+    if (!result.ok) {
+      if (result.reason === 'unreachable') {
+        log(`Login failed: server unreachable (${result.error ?? 'no detail'})`);
+        initBadLogin(LOGIN_UNREACHABLE_MSG);
+      } else {
+        log('Login failed: invalid credentials');
+        initBadLogin();
+      }
+      awaitingResponse.value = false;
+      return;
+    }
     log('Login successful');
 
     // load user config
