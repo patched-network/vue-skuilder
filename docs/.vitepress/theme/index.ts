@@ -148,6 +148,17 @@ export default {
     // Install Vuetify
     app.use(vuetify);
 
+    // GoatCounter: count.js (config.mts head) only sees the first page load; VitePress
+    // navigates client-side after that. This hook doesn't fire for the initial load, so
+    // nothing is counted twice. A no-op wherever count.js wasn't loaded.
+    if (typeof window !== 'undefined') {
+      router.onAfterRouteChange = (href) => {
+        const gc = (window as unknown as { goatcounter?: { count?: (v: { path: string }) => void } })
+          .goatcounter;
+        gc?.count?.({ path: new URL(href, location.origin).pathname });
+      };
+    }
+
     // Register global components
     app.component('EmbeddedCourse', EmbeddedCourse);
     app.component('HeroStudySession', HeroStudySession);

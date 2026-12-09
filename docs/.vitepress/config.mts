@@ -4,6 +4,9 @@ import { fileURLToPath, URL } from 'node:url';
 import llmstxt from 'vitepress-plugin-llms';
 
 const CANONICAL_ORIGIN = 'https://patched.network';
+// GoatCounter site shared with the patched.network website (paths here all sit under
+// /vue-skuilder/, so they don't mix with its pages): https://patchednetwork.goatcounter.com
+const GOATCOUNTER = 'patchednetwork';
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
@@ -109,7 +112,19 @@ export default defineConfig({
   },
   title: 'skuilder',
   description: 'modern tooling for adaptive tutoring systems and SRS++',
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/vue-skuilder/logo.svg' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/vue-skuilder/logo.svg' }],
+    // GoatCounter (no cookies). Loaded only on the canonical host, so the github.io copy,
+    // `dev` and `preview` aren't counted. count.js counts the first load; SPA navigations
+    // are counted in theme/index.ts.
+    [
+      'script',
+      {},
+      `if(location.hostname===${JSON.stringify(new URL(CANONICAL_ORIGIN).hostname)}){` +
+        "var s=document.createElement('script');s.async=true;s.src='https://gc.zgo.at/count.js';" +
+        `s.dataset.goatcounter='https://${GOATCOUNTER}.goatcounter.com/count';document.head.appendChild(s)}`,
+    ],
+  ],
   // The same build is served at patched-network.github.io/vue-skuilder/ and, through a
   // Netlify proxy, at patched.network/vue-skuilder/. Name the latter canonical so crawlers
   // don't split the two copies, and publish a sitemap for it.
