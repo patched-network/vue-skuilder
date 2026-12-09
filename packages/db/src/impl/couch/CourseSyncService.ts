@@ -33,6 +33,16 @@ import type { CourseConfig } from '@vue-skuilder/common';
 // marker is dropped, this page keeps the outdated copy, and the next page
 // load rebuilds it from scratch (the path a device without a replica takes).
 //
+// Seeding: an app can bundle a dump of the course DB (`configure({ seeds })`).
+// A device with no replica loads it instead of replicating, so the first
+// launch needs no network, and the first refresh pulls only what changed since
+// the dump (revisions match, so unchanged docs aren't transferred). The dump
+// must be taken from the server the app syncs with, not a fresh seed of the
+// same content: different revisions would make every doc a conflict.
+//
+// Remote off (`configure({ remote: false })` / `setRemoteEnabled`): no request
+// to the server at all. A device uses its replica, or the seed, as is.
+//
 // Live replication is intentionally NOT supported. The remote course DB
 // receives high-frequency ELO updates from all concurrent users — live
 // sync would cause constant re-indexing of local PouchDB views.
@@ -45,6 +55,7 @@ import type { CourseConfig } from '@vue-skuilder/common';
 export type CourseSyncState =
   | 'not-started'
   | 'checking-config'
+  | 'seeding'
   | 'syncing'
   | 'warming-views'
   | 'ready'
@@ -56,6 +67,35 @@ export type CourseSyncState =
  * replicate, so it describes this device's copy.
  */
 const SYNC_MARKER_ID = '_local/sk-course-sync-complete';
+
+/** Written into a replica built from a seed: which dump it came from. */
+const SEED_RECORD_ID = '_local/sk-course-seed';
+
+/**
+ * Written when a refresh finds the remote DB recreated (a new epoch). The
+ * next page load then rebuilds from the server rather than from the seed,
+ * which was taken before the recreation.
+ */
+const SEED_STALE_ID = '_local/sk-course-seed-stale';
+
+/** Docs per bulkDocs call when loading a seed; the main thread gets a turn between. */
+const SEED_BATCH = 1000;
+
+/**
+ * A dump of a course DB, bundled with an app (see the header). `docs` are as
+ * the server's `_all_docs?include_docs=true` returns them, `_rev` included.
+ */
+export interface CourseSeed {
+  courseId: string;
+  /** The server DB's `update_seq` when the dump was taken. Informational. */
+  updateSeq?: string | number;
+  /** When the dump was taken (ISO). Informational. */
+  takenAt?: string;
+  docs: Array<{ _id: string; _rev: string; [key: string]: unknown }>;
+}
+
+/** Loads a course's seed, e.g. by fetching a file bundled with the app. */
+export type CourseSeedLoader = () => Promise<CourseSeed>;
 
 /**
  * Detailed sync status for observability.
@@ -80,6 +120,8 @@ interface SyncEntry {
   status: CourseSyncStatus;
   /** Promise that resolves when sync is complete (or rejects on failure) */
   readyPromise: Promise<void> | null;
+  /** As passed to ensureSynced, for refreshes started later (setRemoteEnabled). */
+  forceEnabled?: boolean;
 }
 
 /**
@@ -125,6 +167,8 @@ export class CourseSyncService {
 
   private entries: Map<string, SyncEntry> = new Map();
   private replicationOptions: Required<ReplicationOptions> = DEFAULT_REPLICATION;
+  private seeds: Map<string, CourseSeedLoader> = new Map();
+  private remoteEnabled = true;
 
   private constructor() {}
 
@@ -139,7 +183,21 @@ export class CourseSyncService {
    * Apply replication tuning. Typically called once from `initializeDataLayer`.
    * Partial overrides merge with defaults.
    */
-  configure(opts: { replication?: ReplicationOptions }): void {
+  configure(opts: {
+    replication?: ReplicationOptions;
+    /** Per course ID: a bundled dump to build a replica from (see the header). */
+    seeds?: Record<string, CourseSeedLoader>;
+    /** False: never contact the server (see the header). Default true. */
+    remote?: boolean;
+  }): void {
+    if (opts.seeds) {
+      for (const [courseId, loader] of Object.entries(opts.seeds)) {
+        this.seeds.set(courseId, loader);
+      }
+    }
+    if (opts.remote !== undefined) {
+      this.remoteEnabled = opts.remote;
+    }
     if (opts.replication) {
       this.replicationOptions = {
         ...DEFAULT_REPLICATION,
@@ -151,6 +209,25 @@ export class CourseSyncService {
           `batches_limit=${this.replicationOptions.batchesLimit}`
       );
     }
+  }
+
+  /**
+   * Allow or forbid contact with the server from now on. Turning it on
+   * refreshes the replicas already in use, in the background.
+   */
+  setRemoteEnabled(enabled: boolean): void {
+    const was = this.remoteEnabled;
+    this.remoteEnabled = enabled;
+    if (!enabled || was) return;
+    for (const [courseId, entry] of this.entries) {
+      if (entry.status.state === 'ready' && entry.localDB) {
+        void this.refreshInBackground(courseId, entry, entry.forceEnabled);
+      }
+    }
+  }
+
+  isRemoteEnabled(): boolean {
+    return this.remoteEnabled;
   }
 
   /**
@@ -216,6 +293,7 @@ export class CourseSyncService {
       localDB: null,
       status: { state: 'not-started' },
       readyPromise: null,
+      forceEnabled,
     };
     this.entries.set(courseId, entry);
 
@@ -225,7 +303,9 @@ export class CourseSyncService {
 
   /**
    * A replica completed on an earlier page load is ready now, refreshed in the
-   * background; anything else goes through a full performSync.
+   * background. Otherwise: from the seed, if there is one (and it isn't known
+   * to be outdated), else a full performSync. With remote off, never
+   * performSync.
    */
   private async startSync(
     courseId: string,
@@ -233,18 +313,125 @@ export class CourseSyncService {
     forceEnabled?: boolean
   ): Promise<void> {
     const localDB = new pouch(this.localDBName(courseId));
-    if (await this.hasSyncMarker(localDB)) {
-      entry.localDB = localDB;
-      entry.status = { state: 'ready' };
-      entry.readyPromise = null;
+    if (await this.hasLocalDoc(localDB, SYNC_MARKER_ID)) {
+      this.markReady(entry, localDB);
       perfMark('sk:course-sync-ready', { courseId, from: 'marker' });
-      logger.info(
-        `[CourseSyncService] Using this device's replica of course ${courseId}; refreshing in the background`
-      );
-      void this.refreshInBackground(courseId, entry, forceEnabled);
+      logger.info(`[CourseSyncService] Using this device's replica of course ${courseId}`);
+      if (this.remoteEnabled) void this.refreshInBackground(courseId, entry, forceEnabled);
       return;
     }
-    return this.performSync(courseId, entry, forceEnabled);
+
+    const seed = this.seeds.get(courseId);
+    const seedStale = await this.hasLocalDoc(localDB, SEED_STALE_ID);
+
+    if (!this.remoteEnabled) {
+      if (seedStale) {
+        // A complete replica, outdated by a server-side recreation: better
+        // than the seed (no newer, as far as we know) or nothing. Stays
+        // unmarked, so the next load with remote on rebuilds it.
+        this.markReady(entry, localDB);
+        perfMark('sk:course-sync-ready', { courseId, from: 'outdated' });
+        return;
+      }
+      if (seed) return this.seedReplica(courseId, entry, localDB, seed, forceEnabled);
+      entry.status = { state: 'disabled' };
+      entry.readyPromise = null;
+      logger.info(`[CourseSyncService] Remote off and no seed for course ${courseId}: no replica`);
+      return;
+    }
+
+    if (seed && !seedStale) {
+      return this.seedReplica(courseId, entry, localDB, seed, forceEnabled);
+    }
+    await this.performSync(courseId, entry, forceEnabled);
+    if (entry.status.state === 'error' && seed) {
+      // E.g. offline on the load meant to rebuild an outdated replica: the
+      // seed beats nothing. Its refresh finds the epoch again, later.
+      logger.info(`[CourseSyncService] Sync failed for course ${courseId}; building from the seed`);
+      const fresh = new pouch(this.localDBName(courseId));
+      return this.seedReplica(courseId, entry, fresh, seed, forceEnabled);
+    }
+  }
+
+  private markReady(entry: SyncEntry, localDB: PouchDB.Database): void {
+    entry.localDB = localDB;
+    entry.status = { state: 'ready' };
+    entry.readyPromise = null;
+  }
+
+  /**
+   * Build the replica from a bundled dump: bulk-load it with its revisions,
+   * warm the views, mark it complete. Then refresh it like any replica.
+   */
+  private async seedReplica(
+    courseId: string,
+    entry: SyncEntry,
+    localDB: PouchDB.Database,
+    loader: CourseSeedLoader,
+    forceEnabled?: boolean
+  ): Promise<void> {
+    entry.status = { state: 'seeding' };
+    try {
+      const start = Date.now();
+      const seed = await loader();
+      if (seed.courseId !== courseId) {
+        throw new Error(`seed is for course ${seed.courseId}, not ${courseId}`);
+      }
+
+      // Anything here without a marker is unfinished (an interrupted seed or
+      // sync) or outdated: start clean.
+      const info = await localDB.info();
+      if (info.doc_count > 0 || info.update_seq) {
+        await localDB.destroy();
+        localDB = new pouch(this.localDBName(courseId));
+      }
+      entry.localDB = localDB;
+
+      for (let i = 0; i < seed.docs.length; i += SEED_BATCH) {
+        await localDB.bulkDocs(seed.docs.slice(i, i + SEED_BATCH), { new_edits: false });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      const seedTimeMs = Date.now() - start;
+      perfMark('sk:course-sync-seeded', { courseId, docs: seed.docs.length, ms: seedTimeMs });
+
+      entry.status = { state: 'warming-views' };
+      const warmStart = Date.now();
+      await this.warmViewIndices(localDB);
+      const viewWarmTimeMs = Date.now() - warmStart;
+
+      await localDB.put({
+        _id: SEED_RECORD_ID,
+        updateSeq: seed.updateSeq ?? null,
+        takenAt: seed.takenAt ?? null,
+        seededAt: new Date().toISOString(),
+      });
+      await this.writeSyncMarker(localDB);
+
+      this.markReady(entry, localDB);
+      entry.status = {
+        state: 'ready',
+        docsReplicated: seed.docs.length,
+        syncTimeMs: seedTimeMs,
+        viewWarmTimeMs,
+      };
+      perfMark('sk:course-sync-ready', { courseId, from: 'seed', viewWarmTimeMs });
+      logger.info(
+        `[CourseSyncService] Course ${courseId} seeded: ${seed.docs.length} docs in ${seedTimeMs}ms, ` +
+          `views ${viewWarmTimeMs}ms`
+      );
+      if (this.remoteEnabled) void this.refreshInBackground(courseId, entry, forceEnabled);
+    } catch (e) {
+      const errorMsg = e instanceof Error ? e.message : String(e);
+      logger.error(`[CourseSyncService] Seeding course ${courseId} failed: ${errorMsg}`);
+      entry.status = { state: 'error', error: errorMsg };
+      entry.readyPromise = null;
+      try {
+        await localDB.destroy();
+      } catch {
+        // Ignore cleanup errors
+      }
+      entry.localDB = null;
+    }
   }
 
   /**
@@ -268,6 +455,7 @@ export class CourseSyncService {
 
       if (await this.isLocalEpochStale(courseId, localDB)) {
         await this.clearSyncMarker(localDB);
+        await this.putLocalDoc(localDB, SEED_STALE_ID);
         logger.info(
           `[CourseSyncService] Remote DB recreated for course ${courseId}: keeping the outdated replica ` +
             `for this page; it is rebuilt on the next page load`
@@ -305,12 +493,21 @@ export class CourseSyncService {
     }
   }
 
-  private async hasSyncMarker(localDB: PouchDB.Database): Promise<boolean> {
+  private async hasLocalDoc(localDB: PouchDB.Database, id: string): Promise<boolean> {
     try {
-      await localDB.get(SYNC_MARKER_ID);
+      await localDB.get(id);
       return true;
     } catch {
       return false;
+    }
+  }
+
+  private async putLocalDoc(localDB: PouchDB.Database, id: string): Promise<void> {
+    try {
+      if (await this.hasLocalDoc(localDB, id)) return;
+      await localDB.put({ _id: id, at: new Date().toISOString() });
+    } catch (e) {
+      logger.warn(`[CourseSyncService] Could not write ${id}: ${e}`);
     }
   }
 
@@ -508,6 +705,11 @@ export class CourseSyncService {
         // One-shot, not live. Local is a read-only snapshot.
         batch_size: this.replicationOptions.batchSize,
         batches_limit: this.replicationOptions.batchesLimit,
+        // Keep the checkpoint on this device only. Otherwise every client,
+        // anonymous ones included, leaves a _local doc in the server's course
+        // DB (_local docs bypass validate_doc_update). The replication ID is
+        // unchanged, so existing replicas keep their checkpoints.
+        checkpoint: 'target',
       })
         .on('complete', (info) => {
           resolve(info);

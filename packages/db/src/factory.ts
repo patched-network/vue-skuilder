@@ -5,6 +5,7 @@ import { logger } from './util/logger';
 import { StaticCourseManifest } from './util/packer/types';
 import { initializeNavigatorRegistry } from './core/navigators';
 import { setAppVersion } from './core/versionStamps';
+import type { CourseSeedLoader } from './impl/couch/CourseSyncService';
 
 const NOT_SET = 'NOT_SET' as const;
 
@@ -50,6 +51,14 @@ export interface DataLayerConfig {
         batchSize?: number;
         batchesLimit?: number;
       };
+      /**
+       * Per course ID: a bundled dump of the course DB to build the local
+       * replica from, so a first launch needs no network. See
+       * CourseSyncService's header for what the dump must be.
+       */
+      seeds?: Record<string, CourseSeedLoader>;
+      /** False: the course sync never contacts the server. Default true. */
+      remote?: boolean;
     };
   };
 }
