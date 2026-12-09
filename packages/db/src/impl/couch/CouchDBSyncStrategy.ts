@@ -254,6 +254,7 @@ export class CouchDBSyncStrategy implements SyncStrategy {
         return {
           ok: false,
           error: 'Invalid username or password',
+          reason: 'credentials',
         };
       }
     } catch (error: any) {
@@ -261,6 +262,7 @@ export class CouchDBSyncStrategy implements SyncStrategy {
       return {
         ok: false,
         error: error.message || 'Authentication failed',
+        reason: loginFailureReason(error),
       };
     }
   }
@@ -418,4 +420,17 @@ export class CouchDBSyncStrategy implements SyncStrategy {
 
     return ret;
   }
+}
+
+/**
+ * A failed `_session` login: refused credentials (CouchDB answers 401
+ * `unauthorized`), or anything else, which means the server wasn't reached or
+ * couldn't answer (network, DNS, TLS, 5xx).
+ */
+export function loginFailureReason(error: unknown): 'credentials' | 'unreachable' {
+  const e = error as { status?: number; name?: string; error?: string } | null;
+  if (e && (e.status === 401 || e.name === 'unauthorized' || e.error === 'unauthorized')) {
+    return 'credentials';
+  }
+  return 'unreachable';
 }
