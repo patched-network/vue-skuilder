@@ -53,6 +53,18 @@ export class EloService {
   }
 
   /**
+   * Whether this user's responses may move card ELO. Not for a guest: the
+   * server only accepts card ELO updates from a logged-in user
+   * (courseValidateDocUpdate.js), so a guest's write would be a wasted request
+   * that sends their answer to the server for nothing. Not for a QA account
+   * either (isQaUser).
+   */
+  private async canWriteCardElo(courseDB: CourseDBInterface): Promise<boolean> {
+    if (!this.user.isLoggedIn()) return false;
+    return !(await this.isQaUser(courseDB));
+  }
+
+  /**
    * Whether the current user is one of the course's QA accounts
    * (`CourseConfig.qaUsernamePattern`), whose responses must not move card
    * ELO. The pattern is read once per course. If the config is unreadable or
@@ -109,9 +121,9 @@ export class EloService {
     const cardElo = (await courseDB.getCardEloData([currentCard.card.card_id]))[0];
 
     if (cardElo && userElo) {
-      // A QA account's update is computed in full but only the user side is
-      // written; the event records the card as unmoved.
-      const writeCard = !(await this.isQaUser(courseDB));
+      // A guest's or QA account's update is computed in full but only the
+      // user side is written; the event records the card as unmoved.
+      const writeCard = await this.canWriteCardElo(courseDB);
 
       // Capture before-scores as numbers up front: adjustCourseScores mutates
       // userElo/cardElo in place (and returns the same refs). This path grades
@@ -150,7 +162,7 @@ export class EloService {
       };
 
       if (!writeCard) {
-        logger.info(`[EloService] QA account: card ELO for ${card_id} not written`);
+        logger.info(`[EloService] Guest or QA account: card ELO for ${card_id} not written`);
       }
       const results = await Promise.allSettled([
         this.user.updateUserElo(course_id, eloUpdate.userElo),
@@ -247,9 +259,9 @@ export class EloService {
     }
 
     if (cardElo && userElo) {
-      // A QA account's update is computed in full but only the user side is
-      // written; the event records the card as unmoved.
-      const writeCard = !(await this.isQaUser(courseDB));
+      // A guest's or QA account's update is computed in full but only the
+      // user side is written; the event records the card as unmoved.
+      const writeCard = await this.canWriteCardElo(courseDB);
 
       // Capture before-scores up front — adjustCourseScoresPerTag mutates the
       // ELO objects in place. Every tag in `enriched` (except _global) is
@@ -306,7 +318,7 @@ export class EloService {
       };
 
       if (!writeCard) {
-        logger.info(`[EloService] QA account: card ELO for ${card_id} not written`);
+        logger.info(`[EloService] Guest or QA account: card ELO for ${card_id} not written`);
       }
       const results = await Promise.allSettled([
         this.user.updateUserElo(course_id, eloUpdate.userElo),

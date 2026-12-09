@@ -137,3 +137,78 @@ describe('CourseSyncService: replica ready from the marker', () => {
     await expect(service.getLocalDB(COURSE)!.get('c-1')).resolves.toBeTruthy();
   });
 });
+
+/** The remote as an app would bundle it: `_all_docs?include_docs=true`. */
+async function dump() {
+  const all = await remote.allDocs({ include_docs: true });
+  return { courseId: COURSE, docs: all.rows.map((r) => r.doc as any) };
+}
+
+function seededPageLoad(seed: () => Promise<any>, opts: { remote?: boolean } = {}) {
+  const service = pageLoad();
+  service.configure({ seeds: { [COURSE]: seed }, remote: opts.remote ?? true });
+  return service;
+}
+
+describe('CourseSyncService: seeded from a bundled dump', () => {
+  it('remote off: ready from the seed without touching the server', async () => {
+    const seed = await dump();
+    const service = seededPageLoad(async () => seed, { remote: false });
+    await service.ensureSynced(COURSE, true);
+
+    expect(service.isReady(COURSE)).toBe(true);
+    await expect(service.getLocalDB(COURSE)!.get('c-2')).resolves.toBeTruthy();
+    expect((service as any).getRemoteDB).not.toHaveBeenCalled();
+    expect(await hasMarker()).toBe(true);
+  });
+
+  it('remote off, no seed: no replica, no server', async () => {
+    const service = pageLoad();
+    service.configure({ remote: false });
+    await service.ensureSynced(COURSE, true);
+    expect(service.getStatus(COURSE).state).toBe('disabled');
+    expect((service as any).getRemoteDB).not.toHaveBeenCalled();
+  });
+
+  it('the first refresh pulls only what changed since the dump', async () => {
+    const seed = await dump();
+    const c1 = await remote.get('c-1');
+    await remote.put({ ...c1, elo: 1010 });
+
+    const service = seededPageLoad(async () => seed);
+    await service.ensureSynced(COURSE, true);
+    await vi.waitFor(() => expect(service.getStatus(COURSE).docsReplicated).toBe(1));
+    expect(((await service.getLocalDB(COURSE)!.get('c-1')) as any).elo).toBe(1010);
+  });
+
+  it('remote recreated after the dump: next load rebuilds from the server, not the seed', async () => {
+    const seed = await dump();
+    remote = new PouchDB(`remote-${COURSE}-${n++}`, { adapter: 'memory' });
+    await remote.bulkDocs([
+      { _id: 'db-epoch', epoch: 2 },
+      { _id: 'c-new', docType: 'CARD' },
+    ]);
+
+    const first = seededPageLoad(async () => seed);
+    await first.ensureSynced(COURSE, true);
+    await vi.waitFor(async () => expect(await hasMarker()).toBe(false));
+
+    const next = seededPageLoad(async () => seed);
+    await next.ensureSynced(COURSE, true);
+    const db = next.getLocalDB(COURSE)!;
+    await expect(db.get('c-new')).resolves.toBeTruthy();
+    await expect(db.get('c-1')).rejects.toBeTruthy();
+  });
+
+  it('outdated replica and the server unreachable: falls back to the seed', async () => {
+    const seed = await dump();
+    await local().bulkDocs([{ _id: 'db-epoch', epoch: 0 }, { _id: '_local/sk-course-seed-stale' }]);
+
+    const service = seededPageLoad(async () => seed);
+    vi.spyOn(service as any, 'replicate').mockRejectedValue(new Error('network down'));
+    await service.ensureSynced(COURSE, true);
+
+    expect(service.isReady(COURSE)).toBe(true);
+    await expect(service.getLocalDB(COURSE)!.get('c-2')).resolves.toBeTruthy();
+  });
+});
