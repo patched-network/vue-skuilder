@@ -14,7 +14,7 @@ import { initializeDataDirectory } from '../../util/dataDirectory';
 import { AdminDB } from './adminDB';
 import { StudentClassroomDB, TeacherClassroomDB } from './classroomDB';
 import { CourseDB, CoursesDB } from './courseDB';
-import { CourseSyncService } from './CourseSyncService';
+import { CourseSyncService, type CourseSyncStatus } from './CourseSyncService';
 
 import { BaseUser } from '../common';
 import { CouchDBSyncStrategy } from './CouchDBSyncStrategy';
@@ -104,6 +104,10 @@ export class CouchDataLayerProvider implements DataLayerProvider {
    */
   async ensureCourseSynced(courseId: string, forceEnabled?: boolean): Promise<void> {
     return CourseSyncService.getInstance().ensureSynced(courseId, forceEnabled);
+  }
+
+  getCourseSyncStatus(courseId: string): CourseSyncStatus {
+    return CourseSyncService.getInstance().getStatus(courseId);
   }
 
   getCoursesDB(): CoursesDBInterface {

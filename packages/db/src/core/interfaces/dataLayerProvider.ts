@@ -71,4 +71,22 @@ export interface DataLayerProvider {
    *   Use when the caller already knows local sync is desired.
    */
   ensureCourseSynced?(courseId: string, forceEnabled?: boolean): Promise<void>;
+
+  /**
+   * Where a course's local replica stands, for a UI to show: the stage
+   * (`not-started`, `checking-config`, `seeding`, `syncing`, `warming-views`,
+   * `ready`, `disabled`, `error`) and, while `syncing`, documents written so
+   * far against the server's count. A snapshot: poll it.
+   *
+   * Implementations without local sync may omit it.
+   */
+  getCourseSyncStatus?(courseId: string): CourseSyncProgress;
+}
+
+/** See DataLayerProvider.getCourseSyncStatus(). */
+export interface CourseSyncProgress {
+  state: string;
+  docsWritten?: number;
+  docsTotal?: number;
+  error?: string;
 }

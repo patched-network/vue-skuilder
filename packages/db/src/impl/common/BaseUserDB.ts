@@ -59,32 +59,62 @@ interface DesignDoc {
 }
 
 /**
- * Ceiling on the initial pull of a user's data before we give up and report
- * `failed`. Generous relative to the expected payload (a user database is a
- * config doc, registrations, strategy state, and per-card history), so hitting
- * it indicates a genuinely unusable connection rather than a large account.
+ * How long the initial pull of a user's data may go without progress (a
+ * batch of documents written locally) before we give up and report `failed`.
+ *
+ * A stall window rather than a total: the pull's length scales with the
+ * account and the device. A long-term learner's database is megabytes
+ * (mostly session records and card history), and on an old phone writing it
+ * into IndexedDB takes well over a minute while making steady progress. A
+ * fixed total failed such accounts on every launch. No progress for this long
+ * still means an unusable connection.
  */
-const HYDRATION_TIMEOUT_MS = 15_000;
+const HYDRATION_STALL_MS = 15_000;
 
 /**
- * Reject if `p` has not settled within `ms`.
+ * Backstop on the pull's total length, however steady: init() (and so app
+ * startup and login) waits on it.
+ */
+const HYDRATION_MAX_MS = 5 * 60_000;
+
+/**
+ * Reject if `start(progress)`'s promise has not settled within `maxMs`, or has
+ * gone `stallMs` without a call to `progress`.
  *
- * Note the underlying work is not cancelled by this — callers that need the
+ * Note the underlying work is not cancelled by this: callers that need the
  * operation stopped must do so themselves.
  */
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function withStallTimeout<T>(
+  start: (progress: () => void) => Promise<T>,
+  { stallMs, maxMs }: { stallMs: number; maxMs: number },
+  label: string
+): Promise<T> {
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  let fail: (e: Error) => void = () => {};
 
-  return Promise.race([
-    p,
-    new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-    }),
-  ]).finally(() => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }) as Promise<T>;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    fail = reject;
+  });
+  const armStall = () => {
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    stallTimer = setTimeout(
+      () => fail(new Error(`${label} timed out: no progress for ${stallMs}ms`)),
+      stallMs
+    );
+  };
+
+  armStall();
+  const maxTimer = setTimeout(
+    () => fail(new Error(`${label} timed out after ${maxMs}ms`)),
+    maxMs
+  );
+
+  try {
+    return await Promise.race([start(armStall), timedOut]);
+  } finally {
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    clearTimeout(maxTimer);
+  }
 }
 
 /**
@@ -161,7 +191,8 @@ export class BaseUser implements UserDBInterface, DocumentUpdater {
    * otherwise sample `hydrating` and guess. Since init() is awaited by both
    * app startup and login(), that only happens when something navigates
    * concurrently with a login still in progress — a window that stretches to
-   * HYDRATION_TIMEOUT_MS on a slow connection.
+   * HYDRATION_MAX_MS on a slow connection (in practice the pull's
+   * own length on the device, or HYDRATION_STALL_MS once it stops progressing).
    */
   public async awaitHydration(): Promise<UserHydrationStatus> {
     // hydrateLocalMirror() records failures rather than throwing, so this
@@ -904,9 +935,9 @@ Currently logged-in as ${this._username}.`
     const start = Date.now();
 
     try {
-      const { docsWritten, lastSeq } = await withTimeout(
-        this.syncStrategy.hydrate(this.localDB, this.remoteDB),
-        HYDRATION_TIMEOUT_MS,
+      const { docsWritten, lastSeq } = await withStallTimeout(
+        (progress) => this.syncStrategy.hydrate!(this.localDB, this.remoteDB, progress),
+        { stallMs: HYDRATION_STALL_MS, maxMs: HYDRATION_MAX_MS },
         `Hydration of local mirror for ${this._username}`
       );
       this._hydratedSeq = lastSeq;

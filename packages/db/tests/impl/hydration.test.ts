@@ -327,4 +327,84 @@ describe('user DB hydration', () => {
     // The abandoned pull is cancelled so it cannot race the live sync.
     expect(strategy.stopSync).toHaveBeenCalled();
   });
+
+  it('waits out a long pull that keeps making progress', async () => {
+    await seedRemote(username);
+    // clearTimeout too: the stall timer is re-armed on each progress call.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    // 60 s of steady progress, every 5 s: four stall windows' worth in total,
+    // never one without progress.
+    const strategy = authedStrategy(username, {
+      hydrate: vi.fn(async (_l: PouchDB.Database, _r: PouchDB.Database, progress?: () => void) => {
+        for (let t = 0; t < 60_000; t += 5_000) {
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          progress?.();
+        }
+        return { docsWritten: 12 };
+      }),
+    });
+
+    const pending = BaseUser.instance(strategy, username);
+    while ((strategy.hydrate as ReturnType<typeof vi.fn>).mock.calls.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await vi.advanceTimersByTimeAsync(61_000);
+    const user = await pending;
+
+    expect(user.hydrationStatus().state).toBe('hydrated');
+  });
+
+  it('gives up on a pull whose progress stops', async () => {
+    await seedRemote(username);
+    // clearTimeout too: the stall timer is re-armed on each progress call.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    // Progress for 20 s, then silence.
+    const strategy = authedStrategy(username, {
+      hydrate: vi.fn(async (_l: PouchDB.Database, _r: PouchDB.Database, progress?: () => void) => {
+        for (let t = 0; t < 20_000; t += 5_000) {
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          progress?.();
+        }
+        return new Promise<{ docsWritten: number }>(() => {});
+      }),
+    });
+
+    const pending = BaseUser.instance(strategy, username);
+    while ((strategy.hydrate as ReturnType<typeof vi.fn>).mock.calls.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await vi.advanceTimersByTimeAsync(40_000);
+    const user = await pending;
+
+    expect(user.hydrationStatus().state).toBe('failed');
+    expect(user.hydrationStatus().error).toMatch(/no progress/);
+    expect(strategy.stopSync).toHaveBeenCalled();
+  });
+
+  it('gives up on a pull that outlasts the ceiling, progress or not', async () => {
+    await seedRemote(username);
+    // clearTimeout too: the stall timer is re-armed on each progress call.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const strategy = authedStrategy(username, {
+      hydrate: vi.fn(async (_l: PouchDB.Database, _r: PouchDB.Database, progress?: () => void) => {
+        for (;;) {
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          progress?.();
+        }
+      }),
+    });
+
+    const pending = BaseUser.instance(strategy, username);
+    while ((strategy.hydrate as ReturnType<typeof vi.fn>).mock.calls.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+    const user = await pending;
+
+    expect(user.hydrationStatus().state).toBe('failed');
+    expect(user.hydrationStatus().error).toMatch(/after 300000ms/);
+  });
 });
