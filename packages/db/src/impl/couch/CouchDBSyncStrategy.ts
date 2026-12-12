@@ -73,7 +73,8 @@ export class CouchDBSyncStrategy implements SyncStrategy {
    */
   async hydrate(
     localDB: PouchDB.Database,
-    remoteDB: PouchDB.Database
+    remoteDB: PouchDB.Database,
+    onProgress?: () => void
   ): Promise<{ docsWritten: number; lastSeq?: string | number }> {
     // Skipping tombstones is only sound when there is nothing local for a
     // missed deletion to strand. A non-empty local DB here means a previous
@@ -91,6 +92,8 @@ export class CouchDBSyncStrategy implements SyncStrategy {
       pristine ? { selector: { _deleted: { $exists: false } } } : {}
     );
     this.hydrationHandle = replication;
+    // Each batch written locally is progress (the caller's stall timeout).
+    if (onProgress) replication.on('change', () => onProgress());
 
     try {
       const info = await replication;

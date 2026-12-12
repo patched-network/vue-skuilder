@@ -33,6 +33,9 @@ export interface SyncStrategy {
    *
    * @param localDB The local PouchDB instance
    * @param remoteDB The remote PouchDB instance
+   * @param onProgress Call whenever the pull makes progress (e.g. a batch
+   *   written locally). BaseUser's timeout counts time without progress, so a
+   *   strategy that never calls it gets one stall window for the whole pull.
    * @returns Count of documents written locally, and — only when the pull is
    *   known to have landed the remote's complete current state — the sequence
    *   it corresponds to, for startSync() to resume from. Omitted means "no
@@ -40,7 +43,8 @@ export interface SyncStrategy {
    */
   hydrate?(
     localDB: PouchDB.Database,
-    remoteDB: PouchDB.Database
+    remoteDB: PouchDB.Database,
+    onProgress?: () => void
   ): Promise<{ docsWritten: number; lastSeq?: string | number }>;
 
   /**
