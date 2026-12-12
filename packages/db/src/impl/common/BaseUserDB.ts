@@ -84,13 +84,12 @@ const HYDRATION_MAX_MS = 5 * 60_000;
  * Note the underlying work is not cancelled by this: callers that need the
  * operation stopped must do so themselves.
  */
-function withStallTimeout<T>(
+async function withStallTimeout<T>(
   start: (progress: () => void) => Promise<T>,
   { stallMs, maxMs }: { stallMs: number; maxMs: number },
   label: string
 ): Promise<T> {
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
-  let maxTimer: ReturnType<typeof setTimeout> | undefined;
   let fail: (e: Error) => void = () => {};
 
   const timedOut = new Promise<never>((_resolve, reject) => {
@@ -105,12 +104,17 @@ function withStallTimeout<T>(
   };
 
   armStall();
-  maxTimer = setTimeout(() => fail(new Error(`${label} timed out after ${maxMs}ms`)), maxMs);
+  const maxTimer = setTimeout(
+    () => fail(new Error(`${label} timed out after ${maxMs}ms`)),
+    maxMs
+  );
 
-  return Promise.race([start(armStall), timedOut]).finally(() => {
+  try {
+    return await Promise.race([start(armStall), timedOut]);
+  } finally {
     if (stallTimer !== undefined) clearTimeout(stallTimer);
-    if (maxTimer !== undefined) clearTimeout(maxTimer);
-  }) as Promise<T>;
+    clearTimeout(maxTimer);
+  }
 }
 
 /**
