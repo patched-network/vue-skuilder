@@ -107,7 +107,7 @@ export class CouchDBSyncStrategy implements SyncStrategy {
     });
     this.hydrationHandle = replication;
     // Each batch written locally is progress (the caller's stall timeout).
-    if (onProgress) replication.on('change', () => onProgress());
+    if (onProgress) void replication.on('change', () => onProgress());
 
     try {
       const info = await replication;
