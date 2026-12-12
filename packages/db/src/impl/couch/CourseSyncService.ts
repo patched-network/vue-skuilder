@@ -104,6 +104,13 @@ export interface CourseSyncStatus {
   state: CourseSyncState;
   /** Number of documents replicated (set after sync completes) */
   docsReplicated?: number;
+  /** While `syncing`: documents written locally so far. */
+  docsWritten?: number;
+  /**
+   * While `syncing`: the server DB's document count when the download began,
+   * once known. Approximate as a total (design docs count, deletions don't).
+   */
+  docsTotal?: number;
   /** Total replication time in ms */
   syncTimeMs?: number;
   /** View warming time in ms */
@@ -623,7 +630,21 @@ export class CourseSyncService {
           `batches_limit=${this.replicationOptions.batchesLimit})`
       );
 
-      const result = await this.replicate(remoteDB, localDB);
+      // Progress for a UI: docs written so far, against the server's count.
+      entry.status = { state: 'syncing', docsWritten: 0 };
+      remoteDB
+        .info()
+        .then((info) => {
+          if (entry.status.state === 'syncing') {
+            entry.status = { ...entry.status, docsTotal: info.doc_count };
+          }
+        })
+        .catch(() => {
+          // No total: progress shows as a count.
+        });
+      const result = await this.replicate(remoteDB, localDB, (docsWritten) => {
+        if (entry.status.state === 'syncing') entry.status = { ...entry.status, docsWritten };
+      });
       const syncTimeMs = Date.now() - syncStart;
       perfMark('sk:course-sync-replicated', {
         courseId,
@@ -698,7 +719,8 @@ export class CourseSyncService {
    */
   private replicate(
     source: PouchDB.Database,
-    target: PouchDB.Database
+    target: PouchDB.Database,
+    onProgress?: (docsWritten: number) => void
   ): Promise<PouchDB.Replication.ReplicationResultComplete<object>> {
     return new Promise((resolve, reject) => {
       void pouch.replicate(source, target, {
@@ -711,6 +733,9 @@ export class CourseSyncService {
         // unchanged, so existing replicas keep their checkpoints.
         checkpoint: 'target',
       })
+        .on('change', (info) => {
+          onProgress?.(info.docs_written);
+        })
         .on('complete', (info) => {
           resolve(info);
         })
