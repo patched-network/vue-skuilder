@@ -23,6 +23,20 @@ const log = (s: any) => {
  * Sync strategy that implements full CouchDB remote synchronization
  * Handles account creation, authentication, and live sync with remote CouchDB server
  */
+/**
+ * What a device pulls of a user's database: everything but the session
+ * records (`SESSION::…`, written by SessionController). Those are for analysis
+ * on the server: each device pushes its own, but no device needs another's,
+ * and they are most of a long-term learner's database (a few MB after a few
+ * months), which made first sign-in on an old phone slow. Nothing on the
+ * device reads past sessions (the session-end screen uses the session it just
+ * ran). Push is unfiltered.
+ *
+ * A deletion still passes (its body is only `_id`/`_rev`/`_deleted`), so
+ * tombstones of other documents reconcile as before.
+ */
+const NOT_PULLED_SELECTOR = { _id: { $regex: '^(?!SESSION::)' } };
+
 export class CouchDBSyncStrategy implements SyncStrategy {
   private syncHandle?: any; // Handle to cancel sync if needed
   /** In-flight one-shot hydration pull, so a timed-out pull can be abandoned. */
@@ -86,11 +100,11 @@ export class CouchDBSyncStrategy implements SyncStrategy {
     // A one-shot Replication is itself a promise of the completed result, so
     // it can be awaited directly — the handle is retained only so a pull that
     // outlives its timeout can be cancelled.
-    const replication = pouch.replicate(
-      remoteDB,
-      localDB,
-      pristine ? { selector: { _deleted: { $exists: false } } } : {}
-    );
+    const replication = pouch.replicate(remoteDB, localDB, {
+      selector: pristine
+        ? { ...NOT_PULLED_SELECTOR, _deleted: { $exists: false } }
+        : NOT_PULLED_SELECTOR,
+    });
     this.hydrationHandle = replication;
     // Each batch written locally is progress (the caller's stall timeout).
     if (onProgress) replication.on('change', () => onProgress());
@@ -136,7 +150,10 @@ export class CouchDBSyncStrategy implements SyncStrategy {
         // point, so a stored sequence could only be stale. If the app dies
         // before that first checkpoint is written, the next launch simply
         // walks the full feed once.
-        ...(since !== undefined ? { pull: { since } } : {}),
+        pull: {
+          selector: NOT_PULLED_SELECTOR,
+          ...(since !== undefined ? { since } : {}),
+        },
       });
     }
     // If they're the same DB (guest mode), no sync needed
