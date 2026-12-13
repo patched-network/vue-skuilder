@@ -249,6 +249,10 @@ export interface UserDBAuthenticator {
     ok: boolean;
     name?: string;
     roles?: string[];
+    /** On failure: what went wrong, for the user. */
+    error?: string;
+    /** On failure: the credentials were refused, or the server couldn't be reached. */
+    reason?: 'credentials' | 'unreachable';
   }>;
 
   /**
