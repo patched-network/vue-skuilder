@@ -142,8 +142,9 @@ export interface CardHistory<T extends CardRecord> {
   streak: number;
 
   /**
-   * Times the card has been rested as a leech (failed repeatedly; see db's
-   * SpacedRepetition LEECHES). Each rest is longer than the last. Absent = 0.
+   * Times the card has been rested: as a leech (failed repeatedly; see db's
+   * SpacedRepetition LEECHES), or after a missed re-show. Each rest is longer
+   * than the last. Absent = 0.
    */
   leechRests?: number;
 

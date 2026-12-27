@@ -350,6 +350,10 @@ export class ResponseProcessor {
           `${budgetSpent ? 'dismiss-success' : 'marked-failed'}`
       );
 
+      if (budgetSpent) {
+        this.scheduleFailedOut(cardRecord, history, studySessionItem, currentCard);
+      }
+
       const { globalScore } = this.parsePerformance(cardRecord.performance);
 
       return {
@@ -366,7 +370,27 @@ export class ResponseProcessor {
   }
 
   /**
-   * Handles processing for incorrect responses: ELO updates only.
+   * A card leaving the session after a missed view keeps a place in SRS,
+   * whether the learner gave up or got there on a retry. Neither exit
+   * schedules otherwise. See SrsService.scheduleFailedOut.
+   */
+  private scheduleFailedOut(
+    cardRecord: QuestionRecord,
+    history: CardHistory<CardRecord>,
+    studySessionItem: StudySessionItem,
+    currentCard: StudySessionRecord
+  ): void {
+    if (currentCard.card.tags.includes('srs:skip')) return;
+    void this.srsService.scheduleFailedOut(
+      history,
+      studySessionItem,
+      isReshow(cardRecord, studySessionItem)
+    );
+  }
+
+  /**
+   * Handles processing for incorrect responses: ELO updates, and SRS for cards
+   * that are leeches or out of views.
    */
   private processIncorrectResponse(
     cardRecord: QuestionRecord,
@@ -494,6 +518,7 @@ export class ResponseProcessor {
               `(${reshow ? 're-show' : 'this response'}), skipping double penalty for ${cardId}`
           );
         }
+        this.scheduleFailedOut(cardRecord, history, studySessionItem, currentCard);
         return {
           nextCardAction: 'dismiss-failed',
           shouldLoadNextCard: true,
