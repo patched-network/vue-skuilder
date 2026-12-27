@@ -1770,6 +1770,12 @@ export class SessionController<TView = unknown> extends Loggable {
       if (card) {
         // Trigger background hydration to maintain cache (async, non-blocking)
         await this.hydrationService.ensureHydratedCards();
+        // Serve the drawn queue item, not the one the card was hydrated for: the
+        // cache is keyed by card id and outlives a failure, so a re-show would
+        // otherwise carry its first presentation's status and be graded as fresh.
+        // A copy, because the session record still holds the first one's item.
+        // ELO stays the hydrated (authored) one.
+        card = { ...card, item: { ...nextItem, elo: card.item.elo } };
         this._currentCard = card;
 
         // Record presentation for debugging. `origin` is the item's nature
