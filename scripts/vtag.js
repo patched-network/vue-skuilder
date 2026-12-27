@@ -83,6 +83,11 @@ async function runRelease(tagString) {
     process.exit(1);
   }
 
+  // Asked up front so that the rest, including the slow yarn install, runs unattended.
+  // Any failed step throws before the push is reached.
+  const pushAnswer = await ask(`\nPush v${tagString} to trigger publish, once tagged? [y/N] `);
+  const push = pushAnswer.toLowerCase() === 'y';
+
   console.log(`\n🏷️  Setting all packages to version: ${tagString}`);
   applyVersion(tagString);
 
@@ -98,8 +103,7 @@ async function runRelease(tagString) {
   await run('git', ['tag', `v${tagString}`]);
   console.log(`✅ Git tag v${tagString} created`);
 
-  const push = await ask(`\nPush v${tagString} to trigger publish? [y/N] `);
-  if (push.toLowerCase() === 'y') {
+  if (push) {
     console.log(`\n🚀 Pushing tag...`);
     await run('git', ['push', 'origin', `v${tagString}`]);
     console.log(`✅ Tag pushed — publish workflow triggered`);
