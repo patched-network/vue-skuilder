@@ -32,6 +32,9 @@ export const RESHOW_RELEARN_INTERVAL = 20 * 60 * 60;
 // the times it has already been rested (`CardHistory.leechRests`). It returns
 // due as a probe: a hit schedules normally, a miss rests it again, longer.
 //
+// A card missed on its re-show too takes the same rest, leech or not
+// (SrsService.scheduleFailedOut).
+//
 // Real views only: a first attempt (`priorAttemps === 0`) that isn't a
 // same-session re-show. Retries and re-shows say nothing new.
 //

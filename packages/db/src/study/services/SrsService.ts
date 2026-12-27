@@ -74,11 +74,52 @@ export class SrsService {
     item: StudySessionItem
   ): Promise<void> {
     if (!areQuestionRecords(history) || !isLeech(history.records)) return;
+    await this.rest(history, item, 'Leech rest');
+  }
 
+  /**
+   * After a card leaves the session on a view whose first attempt was wrong,
+   * with no views left: given up on, or put right on a retry. Left alone, a new
+   * card would have no review at all, and being seen it would never be
+   * retrieved as new either; a review would stay due and come straight back.
+   *
+   * - Missed again on its re-show: rested like a leech, counting the rest, so
+   *   a card that keeps ending this way comes back further and further apart.
+   *   Ratings alone don't space it: a miss moves card and learner only a
+   *   little, and toward each other when the card is rated below the learner.
+   * - Out of views on its first showing (a course with one view per session):
+   *   one miss is no reason to rest it, so it's due again next day.
+   * - Already a leech: its real miss this session rested it; that rest stands.
+   */
+  public async scheduleFailedOut(
+    history: CardHistory<CardRecord>,
+    item: StudySessionItem,
+    reshow: boolean
+  ): Promise<void> {
+    if (areQuestionRecords(history) && isLeech(history.records)) {
+      logger.info(`[SrsService] Failed-out leech ${item.cardID}: rest stands`);
+      return;
+    }
+    if (reshow) {
+      await this.rest(history, item, 'Failed re-show rest');
+    } else {
+      logger.info(
+        `[SrsService] Failed out: ${item.cardID} due in ${RESHOW_RELEARN_INTERVAL}s`
+      );
+      await this.schedule(history, item, RESHOW_RELEARN_INTERVAL);
+    }
+  }
+
+  /** Schedule the card's next rest, replacing any due review, and count it. */
+  private async rest(
+    history: CardHistory<CardRecord>,
+    item: StudySessionItem,
+    label: string
+  ): Promise<void> {
     const priorRests = history.leechRests ?? 0;
     const interval = leechRestInterval(priorRests);
     logger.info(
-      `[SrsService] Leech rest: ${item.cardID} n=${priorRests} ` +
+      `[SrsService] ${label}: ${item.cardID} n=${priorRests} ` +
         `${(interval / 86400).toFixed(1)}d`
     );
 
@@ -89,7 +130,7 @@ export class SrsService {
       }))
       .catch((e) => {
         logger.warn(
-          `[SrsService] Failed to count leech rest for ${history._id}: ${e?.message ?? e}`
+          `[SrsService] Failed to count rest for ${history._id}: ${e?.message ?? e}`
         );
       });
 
