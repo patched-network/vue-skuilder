@@ -6,6 +6,7 @@ export type {
   AccountCreationResult,
   AdoptSessionResult,
   AuthenticationResult,
+  LoginFailureReason,
   UserSession,
   SyncConfig,
   SyncStatus,

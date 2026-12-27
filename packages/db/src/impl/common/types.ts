@@ -20,7 +20,15 @@ export interface AccountCreationResult {
 export interface AuthenticationResult {
   ok: boolean;
   error?: string;
+  /**
+   * Why a login failed, when ok is false: the server refused the credentials,
+   * or it couldn't be reached (offline, DNS, TLS, 5xx). A login form should say
+   * which: "wrong password" sends someone to re-check what is in fact correct.
+   */
+  reason?: LoginFailureReason;
 }
+
+export type LoginFailureReason = 'credentials' | 'unreachable';
 
 export interface AdoptSessionResult extends AuthenticationResult {
   /** The adopted session's user, when ok. */
