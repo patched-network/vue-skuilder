@@ -550,6 +550,3 @@ export function mountMixerDebugger(): void {
   win.skuilder = win.skuilder || {};
   win.skuilder.mixer = mixerDebugAPI;
 }
-
-// Auto-mount when module is loaded
-mountMixerDebugger();

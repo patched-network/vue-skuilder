@@ -22,7 +22,9 @@ Database abstraction layer providing unified interfaces for CouchDB/PouchDB and 
 ### `sideEffects`
 package.json lists the modules that act on import; everything else may be
 dropped by an app's bundler when unused. Add a module there if it does work at
-top level that someone relies on (registration, `window.*` mounts).
+top level that someone relies on (registration). Better, do that work on first
+use: the console tools (`window.skuilder.*`) mount with the first pipeline or
+session, so apps don't bundle them until they load one.
 
 ## Package Exports
 Multiple entry points for different use cases:
