@@ -40,6 +40,11 @@ export enum DataShapeName {
   CHESS_puzzle = 'CHESS_puzzle',
   CHESS_forks = 'CHESS_forks',
 
+  // Geo
+  GEO_Locate = 'GEO_Locate',
+  GEO_Choice = 'GEO_Choice',
+  GEO_Drive = 'GEO_Drive',
+
   // Typing
   TYPING_singleLetter = 'TYPING_singleLetter',
   TYPING_fallingLetters = 'TYPING_fallingLetters',
