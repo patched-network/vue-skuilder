@@ -42,8 +42,15 @@ import { mergeHints } from '@db/core/navigators/Pipeline';
 import type { RegulatorReading } from '@db/core/navigators/regulators';
 import { sessionVersions } from '@db/core/versionStamps';
 import { SourceMixer, QuotaRoundRobinMixer, SourceBatch } from './SourceMixer';
-import { captureMixerRun } from './MixerDebugger';
-import { startSessionTracking, recordCardPresentation, snapshotQueues, endSessionTracking, clearStaleSessionDebugState } from './SessionDebugger';
+import { captureMixerRun, mountMixerDebugger } from './MixerDebugger';
+import {
+  startSessionTracking,
+  recordCardPresentation,
+  snapshotQueues,
+  endSessionTracking,
+  clearStaleSessionDebugState,
+  mountSessionDebugger,
+} from './SessionDebugger';
 import {
   registerActiveController,
   type SessionDebugSnapshot,
@@ -563,6 +570,10 @@ export class SessionController<TView = unknown> extends Loggable {
     // overlay (window.skuilder.session.dbgOverlay()). A new session overwrites
     // the prior handle; no-op overhead when the overlay is never opened.
     registerActiveController(this);
+    // The console tools, window.skuilder.session and .mixer. Mounted here, not
+    // on import, so pages that never start a session don't bundle them.
+    mountSessionDebugger();
+    mountMixerDebugger();
   }
 
   private tick() {

@@ -456,6 +456,3 @@ export function mountSessionDebugger(): void {
   win.skuilder = win.skuilder || {};
   win.skuilder.session = sessionDebugAPI;
 }
-
-// Auto-mount when module is loaded
-mountSessionDebugger();

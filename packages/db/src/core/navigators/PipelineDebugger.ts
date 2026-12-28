@@ -20,11 +20,15 @@ import type { RegulatorReading } from './regulators';
 let _activePipeline: Pipeline | null = null;
 
 /**
- * Register a pipeline instance for diagnostic access.
- * Called by Pipeline constructor.
+ * Register a pipeline instance for diagnostic access, and mount the console
+ * API. Called by Pipeline constructor.
+ *
+ * Mounted here rather than on import, so that this module has no side effects:
+ * a page that never builds a pipeline doesn't bundle it.
  */
 export function registerPipelineForDebug(pipeline: Pipeline): void {
   _activePipeline = pipeline;
+  mountPipelineDebugger();
 }
 
 /**
@@ -1350,6 +1354,3 @@ export function mountPipelineDebugger(): void {
   win.skuilder = win.skuilder || {};
   win.skuilder.pipeline = pipelineDebugAPI;
 }
-
-// Auto-mount when module is loaded
-mountPipelineDebugger();
