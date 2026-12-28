@@ -7,9 +7,10 @@
     </v-main>
 
     <!-- <course-footer :links="courseConfig.links" :copyright="courseConfig.copyright" /> -->
-    <SkMouseTrap />
-    
-    <v-footer app class="pa-0" color="transparent">
+    <!-- A study session has its own shortcuts button and timer, pinned where these would sit. -->
+    <SkMouseTrap v-if="!studying" />
+
+    <v-footer v-if="!studying" app class="pa-0" color="transparent">
       <v-card flat width="100%" class="text-center">
         <v-card-text class="text-body-2 text-medium-emphasis">
           <v-icon small class="me-1">mdi-keyboard</v-icon>
@@ -22,6 +23,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useTheme } from 'vuetify';
 import { useCourseConfig } from './composables/useCourseConfig';
 import CourseHeader from './components/CourseHeader.vue';
@@ -30,6 +32,8 @@ import { SkMouseTrap, SkldrMouseTrap, useConfigStore } from '@vue-skuilder/commo
 const { courseConfig } = useCourseConfig();
 const configStore = useConfigStore();
 const theme = useTheme();
+const route = useRoute();
+const studying = computed(() => route.name === 'study');
 
 // Use the configStore dark mode instead of courseConfig
 const dark = computed(() => {
