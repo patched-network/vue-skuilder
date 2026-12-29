@@ -6,6 +6,7 @@ import type {
   Marker,
 } from 'maplibre-gl';
 import { Bounds, boundsOf, containsBounds, framingZoom, unionBounds } from './geometry';
+import { placeLabels } from './labels';
 import type { Geometry, GeoPack, Position } from './pack';
 
 export interface Highlight {
@@ -17,6 +18,8 @@ export interface MapLabel {
   text: string;
   at: Position;
   strong?: boolean;
+  /** left off when there's no room for it */
+  optional?: boolean;
 }
 
 export interface ZoneMap {
@@ -26,6 +29,7 @@ export interface ZoneMap {
   /** ground distance covered by `px` screen pixels at the current zoom */
   metres(px: number): number;
   highlight(items: Highlight[]): void;
+  /** most important first: earlier labels get first pick of the space */
   label(items: MapLabel[]): void;
   showRoads(show: boolean): void;
   /**
@@ -164,11 +168,24 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
   let destroyed = false;
   const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-  let markers: Marker[] = [];
+  // Markers are only pinned to a place; keeping them off each other is up to us.
+  let labels: { marker: Marker; el: HTMLElement; w: number; h: number; optional?: boolean }[] = [];
   const clearLabels = () => {
-    markers.forEach((m) => m.remove());
-    markers = [];
+    labels.forEach((l) => l.marker.remove());
+    labels = [];
   };
+  const arrangeLabels = () => {
+    const offsets = placeLabels(
+      labels.map(({ marker, w, h, optional }) => ({ ...map.project(marker.getLngLat()), w, h, optional }))
+    );
+    labels.forEach(({ marker, el: tag }, i) => {
+      const offset = offsets[i];
+      tag.style.visibility = offset ? 'visible' : 'hidden';
+      if (offset) marker.setOffset(offset);
+    });
+  };
+  // Zooming in makes room for labels that were left off.
+  map.on('zoomend', arrangeLabels);
 
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
 
@@ -193,14 +210,14 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
     },
     label(items) {
       clearLabels();
-      markers = items.map(({ text, at, strong }) => {
+      labels = items.map(({ text, at, strong, optional }) => {
         const tag = document.createElement('div');
         tag.className = strong ? 'geo-label geo-label--strong' : 'geo-label';
         tag.textContent = text;
-        return new maplibregl.Marker({ element: tag, anchor: 'bottom', offset: [0, -6] })
-          .setLngLat(at)
-          .addTo(map);
+        const marker = new maplibregl.Marker({ element: tag, anchor: 'center' }).setLngLat(at).addTo(map);
+        return { marker, el: tag, w: tag.offsetWidth, h: tag.offsetHeight, optional };
       });
+      arrangeLabels();
     },
     showRoads(show) {
       map.setLayoutProperty('roads', 'visibility', show ? 'visible' : 'none');

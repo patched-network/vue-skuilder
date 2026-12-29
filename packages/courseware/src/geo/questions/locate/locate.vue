@@ -137,8 +137,9 @@ export default defineComponent({
         ]);
         map.label([
           { text: target.name, at, strong: true },
-          ...[...(hit ? [hit] : []), ...near].map((f) => ({ text: f.name, at: labelPoint(f.geom) })),
-          ...(street ? [{ text: street.name, at: nearestVertex(at, street.geom) }] : []),
+          ...(hit ? [{ text: hit.name, at: labelPoint(hit.geom) }] : []),
+          ...(street ? [{ text: street.name, at: nearestVertex(at, street.geom), optional: true }] : []),
+          ...near.map((f) => ({ text: f.name, at: labelPoint(f.geom), optional: true })),
         ]);
       }
 
