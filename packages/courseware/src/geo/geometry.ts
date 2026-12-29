@@ -73,6 +73,26 @@ export const unionBounds = (a: Bounds, b: Bounds): Bounds => [
 export const containsBounds = (outer: Bounds, inner: Bounds): boolean =>
   outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 
+/** Share of the map a revealed target spans: enough to see its shape, without losing where it is. */
+const MIN_FILL = 0.12;
+const MAX_FILL = 0.6;
+/** A point has no shape to show, so it's all context: this many zoom levels in from the whole zone. */
+const POINT_ZOOM_IN = 2;
+
+/**
+ * The zoom that shows a target both in detail and in its surroundings: halfway between the one
+ * that fits the whole zone and the one where the target fills the map, within the limits above.
+ *
+ * @param home zoom that fits the zone
+ * @param fill zoom at which the target fills the map; Infinity for a point
+ */
+export function framingZoom(home: number, fill: number): number {
+  if (!Number.isFinite(fill)) return home + POINT_ZOOM_IN;
+  const halfway = (home + fill) / 2;
+  const framed = Math.min(fill + Math.log2(MAX_FILL), Math.max(fill + Math.log2(MIN_FILL), halfway));
+  return Math.max(home, framed);
+}
+
 /** Somewhere sensible to hang a label. */
 export function labelPoint(g: Geometry): Position {
   if (g.type === 'Point') return g.coordinates;

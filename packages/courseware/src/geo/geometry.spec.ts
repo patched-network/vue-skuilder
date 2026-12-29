@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, circle, containsBounds, distanceM, gradeTap, labelOnRoute, labelPoint, pickFeature, unionBounds } from './geometry';
+import { boundsOf, circle, containsBounds, distanceM, framingZoom, gradeTap, labelOnRoute, labelPoint, pickFeature, unionBounds } from './geometry';
 import type { GeoFeature, Geometry } from './pack';
 
 // Two parallel east-west streets, ~111 m apart, near Summerside.
@@ -102,5 +102,23 @@ describe('bounds', () => {
     expect(a).toEqual([-63.8, 46.39, -63.79, 46.39]);
     expect(containsBounds(a, b)).toBe(false);
     expect(containsBounds(unionBounds(a, b), b)).toBe(true);
+  });
+});
+
+describe('framingZoom', () => {
+  const fillAt = (home: number, fill: number) => 2 ** (framingZoom(home, fill) - fill);
+
+  it('sits halfway between the zone and the target', () => {
+    expect(framingZoom(10, 14)).toBe(12);
+  });
+  it('keeps small targets visible and large ones in context', () => {
+    expect(fillAt(8, 18)).toBeCloseTo(0.12);
+    expect(fillAt(8, 9)).toBeCloseTo(0.6);
+  });
+  it('never pulls back past the zone', () => {
+    expect(framingZoom(10, 10.2)).toBe(10);
+  });
+  it('shows a point by its surroundings', () => {
+    expect(framingZoom(11, Infinity)).toBe(13);
   });
 });

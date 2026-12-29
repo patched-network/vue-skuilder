@@ -5,7 +5,7 @@ import type {
   MapMouseEvent,
   Marker,
 } from 'maplibre-gl';
-import { Bounds, boundsOf, containsBounds, unionBounds } from './geometry';
+import { Bounds, boundsOf, containsBounds, framingZoom, unionBounds } from './geometry';
 import type { Geometry, GeoPack, Position } from './pack';
 
 export interface Highlight {
@@ -29,8 +29,8 @@ export interface ZoneMap {
   label(items: MapLabel[]): void;
   showRoads(show: boolean): void;
   /**
-   * Bring a geometry into view at a readable size: pull back first if it's off screen, then close
-   * in. Stays put if it's already well framed. Resolves when the map settles, however that
+   * Bring a geometry into view, framed by its surroundings (see framingZoom): pull back first if
+   * it's off screen, then close in. Stays put if it's already well framed. Resolves when the map settles, however that
    * happens; never, if the map is destroyed on the way.
    */
   travelTo(geom: Geometry): Promise<void>;
@@ -44,10 +44,8 @@ const DARK = { water: '#16242e', land: '#2a2a27', minor: '#45433e', major: '#777
 const STILL_MS = 900;
 const PULL_BACK_MS = 1000;
 const CLOSE_IN_MS = 1300;
-/** A geometry spanning less of the map than this is too small to take in. */
-const MIN_SPAN = 0.25;
-/** Close enough to read the streets around a target, without losing where it is in town. */
-const CLOSE_ZOOM = 14.5;
+/** Zoom levels off ideal that aren't worth moving for. */
+const NEAR_ENOUGH = 0.75;
 
 const ROAD_WEIGHT: Record<string, number> = { motorway: 5, trunk: 5, primary: 4, secondary: 3, tertiary: 2 };
 
@@ -212,22 +210,28 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
       const v = map.getBounds();
       const view: Bounds = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()];
       const inView = containsBounds(view, target);
-      const sw = map.project([target[0], target[1]]);
-      const ne = map.project([target[2], target[3]]);
-      const { width, height } = el.getBoundingClientRect();
-      const span = Math.max((ne.x - sw.x) / width, (sw.y - ne.y) / height);
+      const isPoint = target[0] === target[2] && target[1] === target[3];
+      const zoomToFit = (b: Bounds, padding: number) =>
+        map.cameraForBounds(b, { padding, maxZoom: 24 })?.zoom ?? map.getZoom();
+      const zoom = framingZoom(zoomToFit(pack.bbox, 24), isPoint ? Infinity : zoomToFit(target, 0));
 
-      if (inView && (span >= MIN_SPAN || map.getZoom() >= CLOSE_ZOOM - 0.5)) return pause(STILL_MS);
+      if (inView && Math.abs(map.getZoom() - zoom) <= NEAR_ENOUGH) return pause(STILL_MS);
 
-      const go = (bounds: Bounds, padding: number, duration: number) => {
+      const settle = (move: () => void) => {
         map.stop();
         // The learner may grab the map mid-flight; that ends the move too.
         const settled = new Promise<void>((resolve) => map.once('moveend', () => resolve()));
-        map.fitBounds(bounds, { padding, duration, maxZoom: CLOSE_ZOOM, linear: true });
+        move();
         return settled;
       };
-      if (!inView) await go(unionBounds(view, target), 24, PULL_BACK_MS);
-      if (!destroyed) await go(target, 70, CLOSE_IN_MS);
+      if (!inView) {
+        const both = unionBounds(view, target);
+        await settle(() => map.fitBounds(both, { padding: 24, duration: PULL_BACK_MS, linear: true }));
+      }
+      if (!destroyed) {
+        const center: Position = [(target[0] + target[2]) / 2, (target[1] + target[3]) / 2];
+        await settle(() => map.easeTo({ center, zoom, duration: CLOSE_IN_MS }));
+      }
       // With reduced motion the moves are instant, so the thinking time has to come from here.
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) await pause(STILL_MS);
     },
