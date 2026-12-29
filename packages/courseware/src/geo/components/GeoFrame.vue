@@ -5,7 +5,9 @@
       <span v-if="loadError">The map didn't load. {{ loadError }}</span>
       <template v-else-if="result">
         <span :class="result.ok ? 'geo-ok' : 'geo-miss'">{{ result.text }}</span>
-        <button ref="nextButton" type="button" class="geo-button" @click="$emit('next')">Next</button>
+        <button v-if="!result.ok" ref="nextButton" type="button" class="geo-button" @click="moveOn">
+          Next
+        </button>
       </template>
       <span v-else-if="!ready" class="geo-hint">Loading map…</span>
       <slot v-else name="controls"></slot>
@@ -20,6 +22,9 @@ import { GeoFeature, loadGeoPack } from '../pack';
 import { createZoneMap, ZoneMap } from '../zoneMap';
 import type { FrameResult, GeoStage } from './types';
 
+/** The session ignores a request to move on until it has saved the answer, so keep asking. */
+const RETRY_MS = 500;
+
 /** The parts every geo card shares: prompt, map, verdict, and moving on. */
 export default defineComponent({
   name: 'GeoFrame',
@@ -28,7 +33,7 @@ export default defineComponent({
     pack: { type: String, required: true },
     /** set once answered; a correct one moves on by itself */
     result: { type: Object as PropType<FrameResult>, required: false, default: undefined },
-    /** long enough to take in the answer; Next skips it */
+    /** how long a correct answer stays up */
     dwellMs: { type: Number, required: false, default: 1600 },
   },
 
@@ -44,6 +49,11 @@ export default defineComponent({
     const loadError = ref('');
     let map: ZoneMap | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const moveOn = () => {
+      clearTimeout(timer);
+      emit('next');
+      timer = setTimeout(moveOn, RETRY_MS);
+    };
     let gone = false;
 
     onMounted(async () => {
@@ -71,8 +81,8 @@ export default defineComponent({
       () => props.result,
       (r) => {
         if (!r) return;
-        if (r.ok) timer = setTimeout(() => emit('next'), props.dwellMs);
-        void nextTick(() => nextButton.value?.focus());
+        if (r.ok) timer = setTimeout(moveOn, props.dwellMs);
+        else void nextTick(() => nextButton.value?.focus());
       }
     );
 
@@ -82,7 +92,7 @@ export default defineComponent({
       map?.destroy();
     });
 
-    return { mapEl, nextButton, ready, loadError };
+    return { mapEl, nextButton, ready, loadError, moveOn };
   },
 });
 </script>
