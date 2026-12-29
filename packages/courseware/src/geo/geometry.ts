@@ -53,6 +53,26 @@ export function distanceM(p: Position, g: Geometry): number {
   return best;
 }
 
+/** west, south, east, north */
+export type Bounds = [number, number, number, number];
+
+export function boundsOf(g: Geometry): Bounds {
+  const all = paths(g).flat();
+  const xs = all.map((c) => c[0]);
+  const ys = all.map((c) => c[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+export const unionBounds = (a: Bounds, b: Bounds): Bounds => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+];
+
+export const containsBounds = (outer: Bounds, inner: Bounds): boolean =>
+  outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+
 /** Somewhere sensible to hang a label. */
 export function labelPoint(g: Geometry): Position {
   if (g.type === 'Point') return g.coordinates;

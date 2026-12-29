@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { circle, distanceM, gradeTap, labelOnRoute, labelPoint, pickFeature } from './geometry';
+import { boundsOf, circle, containsBounds, distanceM, gradeTap, labelOnRoute, labelPoint, pickFeature, unionBounds } from './geometry';
 import type { GeoFeature, Geometry } from './pack';
 
 // Two parallel east-west streets, ~111 m apart, near Summerside.
@@ -93,5 +93,14 @@ describe('labelOnRoute', () => {
   it('names a road where the route uses it', () => {
     const route: Geometry = { type: 'LineString', coordinates: [[-63.799, 46.39], [-63.798, 46.39], [-63.798, 46.395]] };
     expect(labelOnRoute(route, water.geom)).toEqual([-63.798, 46.39]);
+  });
+});
+
+describe('bounds', () => {
+  it('unites and contains', () => {
+    const [a, b] = [boundsOf(water.geom), boundsOf(first.geom)];
+    expect(a).toEqual([-63.8, 46.39, -63.79, 46.39]);
+    expect(containsBounds(a, b)).toBe(false);
+    expect(containsBounds(unionBounds(a, b), b)).toBe(true);
   });
 });

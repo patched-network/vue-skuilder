@@ -20,7 +20,7 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, PropType, ref } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, PropType, ref } from 'vue';
 import { useQuestionView, useViewable } from '@vue-skuilder/common-ui';
 import { ViewData } from '@vue-skuilder/common';
 import { GeoLocate, LocateAnswer } from './index';
@@ -58,6 +58,8 @@ export default defineComponent({
     const { startClock, submit } = useGeoCard(viewableUtils, questionUtils);
     const result = ref<FrameResult>();
     const byDistance = ref(false);
+    let left = false;
+    onBeforeUnmount(() => (left = true));
 
     function begin({ map, pack, feature }: GeoStage) {
       const q = question.value!;
@@ -92,13 +94,32 @@ export default defineComponent({
         const picked = picks ? pick(tap) : undefined;
         if (picks && !picked) return; // nothing lit, nothing chosen
         const grade = gradeTap(tap, target, pack.features, slackM(), q.blank, picked);
-        reveal(tap, grade);
         const answer: LocateAnswer = { ...grade, tap };
         submit(answer);
+        void respond(tap, grade);
       });
 
-      function reveal(tap: Position, g: TapGrade) {
+      async function respond(tap: Position, g: TapGrade) {
         const hit = g.ok || g.hit === target.id ? undefined : feature(g.hit);
+        const off = g.distM >= 1000 ? `${(g.distM / 1000).toFixed(1)} km` : `${g.distM} m`;
+        const instead = hit ? (byDistance.value ? ` Nearest to your tap: ${hit.name}.` : ` That was ${hit.name}.`) : '';
+        result.value = { ok: g.ok, text: g.ok ? 'Yes.' : `Off by ${off}.${instead}` };
+        map.showRoads(true);
+
+        if (!g.ok) {
+          // Head for the target without marking it: the trip is a hint, and time to think again.
+          map.highlight([
+            ...(hit ? [{ geom: hit.geom, color: BAD }] : []),
+            { geom: { type: 'Point', coordinates: tap }, color: TAP },
+          ]);
+          if (hit) map.label([{ text: hit.name, at: labelPoint(hit.geom) }]);
+          await map.travelTo(target.geom);
+          if (left) return;
+        }
+        reveal(tap, hit);
+      }
+
+      function reveal(tap: Position, hit: GeoFeature | undefined) {
         const near = (target.near ?? [])
           .flatMap((id) => pack.features.find((f) => f.id === id) ?? [])
           .filter((f) => f !== hit)
@@ -108,7 +129,6 @@ export default defineComponent({
         const at = labelPoint(target.geom);
         const street = target.kind === 'landmark' ? pickFeature(at, pack.features, 'street', 200) : undefined;
 
-        map.showRoads(true);
         map.highlight([
           ...near.filter((f) => f.geom.type === 'Point').map((f) => ({ geom: f.geom, color: NEARBY })),
           ...(hit ? [{ geom: hit.geom, color: BAD }] : []),
@@ -120,10 +140,6 @@ export default defineComponent({
           ...[...(hit ? [hit] : []), ...near].map((f) => ({ text: f.name, at: labelPoint(f.geom) })),
           ...(street ? [{ text: street.name, at: nearestVertex(at, street.geom) }] : []),
         ]);
-
-        const off = g.distM >= 1000 ? `${(g.distM / 1000).toFixed(1)} km` : `${g.distM} m`;
-        const instead = hit ? (byDistance.value ? ` Nearest to your tap: ${hit.name}.` : ` That was ${hit.name}.`) : '';
-        result.value = { ok: g.ok, text: g.ok ? 'Yes.' : `Off by ${off}.${instead}` };
       }
 
       startClock();

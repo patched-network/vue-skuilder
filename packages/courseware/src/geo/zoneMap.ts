@@ -5,6 +5,7 @@ import type {
   MapMouseEvent,
   Marker,
 } from 'maplibre-gl';
+import { Bounds, boundsOf, containsBounds, unionBounds } from './geometry';
 import type { Geometry, GeoPack, Position } from './pack';
 
 export interface Highlight {
@@ -27,11 +28,26 @@ export interface ZoneMap {
   highlight(items: Highlight[]): void;
   label(items: MapLabel[]): void;
   showRoads(show: boolean): void;
+  /**
+   * Bring a geometry into view at a readable size: pull back first if it's off screen, then close
+   * in. Stays put if it's already well framed. Resolves when the map settles, however that
+   * happens; never, if the map is destroyed on the way.
+   */
+  travelTo(geom: Geometry): Promise<void>;
   destroy(): void;
 }
 
 const LIGHT = { water: '#cfe0ea', land: '#f7f5ef', minor: '#dcd7cb', major: '#a8a294', edge: '#b3ac9c' };
 const DARK = { water: '#16242e', land: '#2a2a27', minor: '#45433e', major: '#77736a', edge: '#5d594f' };
+
+/** Even with nowhere to go, the learner gets a beat to look again. */
+const STILL_MS = 900;
+const PULL_BACK_MS = 1000;
+const CLOSE_IN_MS = 1300;
+/** A geometry spanning less of the map than this is too small to take in. */
+const MIN_SPAN = 0.25;
+/** Close enough to read the streets around a target, without losing where it is in town. */
+const CLOSE_ZOOM = 14.5;
 
 const ROAD_WEIGHT: Record<string, number> = { motorway: 5, trunk: 5, primary: 4, secondary: 3, tertiary: 2 };
 
@@ -147,6 +163,9 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
   };
   window.addEventListener('keydown', onKey);
 
+  let destroyed = false;
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
   let markers: Marker[] = [];
   const clearLabels = () => {
     markers.forEach((m) => m.remove());
@@ -188,7 +207,32 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
     showRoads(show) {
       map.setLayoutProperty('roads', 'visibility', show ? 'visible' : 'none');
     },
+    async travelTo(geom) {
+      const target = boundsOf(geom);
+      const v = map.getBounds();
+      const view: Bounds = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()];
+      const inView = containsBounds(view, target);
+      const sw = map.project([target[0], target[1]]);
+      const ne = map.project([target[2], target[3]]);
+      const { width, height } = el.getBoundingClientRect();
+      const span = Math.max((ne.x - sw.x) / width, (sw.y - ne.y) / height);
+
+      if (inView && (span >= MIN_SPAN || map.getZoom() >= CLOSE_ZOOM - 0.5)) return pause(STILL_MS);
+
+      const go = (bounds: Bounds, padding: number, duration: number) => {
+        map.stop();
+        // The learner may grab the map mid-flight; that ends the move too.
+        const settled = new Promise<void>((resolve) => map.once('moveend', () => resolve()));
+        map.fitBounds(bounds, { padding, duration, maxZoom: CLOSE_ZOOM, linear: true });
+        return settled;
+      };
+      if (!inView) await go(unionBounds(view, target), 24, PULL_BACK_MS);
+      if (!destroyed) await go(target, 70, CLOSE_IN_MS);
+      // With reduced motion the moves are instant, so the thinking time has to come from here.
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) await pause(STILL_MS);
+    },
     destroy() {
+      destroyed = true;
       window.removeEventListener('keydown', onKey);
       clearLabels();
       map.remove();
