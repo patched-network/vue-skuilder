@@ -97,6 +97,7 @@ export type { ShapeDescriptor };
 // register the subcourses (and `defaultCourse`) they need.
 export { default as chess } from './chess';
 export { default as french } from './french';
+export { default as geo, setGeoPackBase } from './geo';
 export { default as math } from './math';
 export { default as piano } from './piano';
 export { default as pitch } from './pitch';
@@ -110,6 +111,7 @@ export { default as wordWork } from './word-work';
 export type SubcourseName =
   | 'chess'
   | 'french'
+  | 'geo'
   | 'math'
   | 'piano'
   | 'pitch'
@@ -132,6 +134,7 @@ export async function loadSubcourse(name: SubcourseName): Promise<CourseWare> {
   switch (name) {
     case 'chess': mod = await import('./chess'); break;
     case 'french': mod = await import('./french'); break;
+    case 'geo': mod = await import('./geo'); break;
     case 'math': mod = await import('./math'); break;
     case 'piano': mod = await import('./piano'); break;
     case 'pitch': mod = await import('./pitch'); break;
@@ -154,7 +157,7 @@ export async function loadSubcourse(name: SubcourseName): Promise<CourseWare> {
  */
 export async function loadAllSubcourses(): Promise<void> {
   const names: SubcourseName[] = [
-    'chess', 'french', 'math', 'piano', 'pitch', 'sightSing', 'typing', 'wordWork',
+    'chess', 'french', 'geo', 'math', 'piano', 'pitch', 'sightSing', 'typing', 'wordWork',
   ];
   await Promise.all(names.map((n) => loadSubcourse(n)));
 }

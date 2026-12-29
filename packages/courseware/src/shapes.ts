@@ -13,6 +13,9 @@ import {
 // Default course shapes  
 import { BlanksCardDataShapes } from './default/questions/fillIn/shapes.js';
 
+// Geo course shapes
+import { GeoChoiceDataShape, GeoDriveDataShape, GeoLocateDataShape } from './geo/shapes.js';
+
 // Re-export individual shapes
 export { 
   SingleDigitAdditionDataShape,
@@ -23,6 +26,8 @@ export {
 } from './math/shapes.js';
 
 export { BlanksCardDataShapes } from './default/questions/fillIn/shapes.js';
+
+export { GeoChoiceDataShape, GeoDriveDataShape, GeoLocateDataShape } from './geo/shapes.js';
 
 // TODO: Add other course barrel exports as they are created:
 // export * from './french/shapes.js';
@@ -47,5 +52,8 @@ const DEFAULT_SHAPES = BlanksCardDataShapes; // Already an array
 export const ALL_DATA_SHAPES: DataShape[] = [
   ...MATH_SHAPES,
   ...DEFAULT_SHAPES,
+  GeoLocateDataShape,
+  GeoChoiceDataShape,
+  GeoDriveDataShape,
   // TODO: Add other course shapes as they are refactored
 ];

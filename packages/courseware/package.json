@@ -48,6 +48,7 @@
     "@vue-skuilder/common": "workspace:*",
     "@vue-skuilder/common-ui": "workspace:*",
     "@vue-skuilder/db": "workspace:*",
+    "maplibre-gl": "^5.24.2",
     "moment": "^2.29.4",
     "paper": "^0.12.3",
     "vue": "^3.5.13"

@@ -76,6 +76,12 @@ Vue 3 component library providing specialized course content types and question 
 - **Keyboard Training**: Single letter and falling letter games
 - **Progress Tracking**: Typing speed and accuracy measurement
 
+#### Geography (`geo/`)
+- **Zone packs** (`pack.ts`): a course's features and map context in one JSON file, served beside the course. Cards hold a pack URL and feature ids, never geometry. `setGeoPackBase()` for apps on a subpath.
+- **Map** (`zoneMap.ts`): MapLibre, drawn from the pack alone (no tile server), loaded only when a map card renders
+- **Question Types**: `locate` (tap it), `choice` (name it / what meets it), `drive` (roads from A to B, credited per road)
+- A correct `locate` counts `found:<feature>`, for courses to gate other cards on
+
 #### Default Content (`default/`)
 - **Anki Cards**: Traditional flashcard interface
 - **Fill-in-the-Blank**: Cloze deletion questions with intelligent correction
