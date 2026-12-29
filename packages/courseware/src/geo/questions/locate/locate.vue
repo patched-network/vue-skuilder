@@ -11,16 +11,19 @@
       Tap <strong>{{ question.prompt }}</strong>
     </template>
     <template #controls>
+      <button v-if="held" type="button" class="geo-button geo-button--on" @click="confirm()">Check</button>
       <span class="geo-hint">
         {{ byDistance ? 'Anywhere inside the circle counts.' : '' }}
-        Drag to pan. Zoom with + and −, scroll or pinch; 0 resets.
+        <template v-if="held">Tap elsewhere to change it.</template>
+        <template v-else-if="touching">Tap to choose, then check. Drag to pan, pinch to zoom.</template>
+        <template v-else>Drag to pan. Zoom with + and −, scroll or pinch; 0 resets.</template>
       </span>
     </template>
   </GeoFrame>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, onBeforeUnmount, PropType, ref } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, PropType, ref, shallowRef } from 'vue';
 import { useQuestionView, useViewable } from '@vue-skuilder/common-ui';
 import { ViewData } from '@vue-skuilder/common';
 import { GeoLocate, LocateAnswer } from './index';
@@ -28,8 +31,19 @@ import GeoFrame from '../../components/GeoFrame.vue';
 import type { FrameResult, GeoStage } from '../../components/types';
 import { useGeoCard } from '../../components/useGeoCard';
 import { BAD, GOOD, NEARBY, PICK, TAP } from '../../colors';
-import { circle, gradeTap, labelPoint, nearestVertex, pickFeature, reachM, TapGrade } from '../../geometry';
+import { circle, distanceM, gradeTap, labelPoint, nearestVertex, pickFeature, reachM, TapGrade } from '../../geometry';
 import type { GeoFeature, Position } from '../../pack';
+
+/** How far off a line can be hit, in screen pixels. */
+const MOUSE_PX = 14;
+const FINGER_PX = 22;
+
+/** What a pointer is on: a feature, or just a spot where distance is what counts. */
+interface Aim {
+  at: Position;
+  slackM: number;
+  picked?: GeoFeature;
+}
 
 export default defineComponent({
   name: 'GeoLocateView',
@@ -58,6 +72,10 @@ export default defineComponent({
     const { startClock, submit } = useGeoCard(viewableUtils, questionUtils);
     const result = ref<FrameResult>();
     const byDistance = ref(false);
+    /** a finger's choice, waiting to be confirmed */
+    const held = shallowRef<Aim>();
+    const touching = ref(window.matchMedia('(hover: none)').matches);
+    let confirm = () => {};
     let left = false;
     onBeforeUnmount(() => (left = true));
 
@@ -67,37 +85,59 @@ export default defineComponent({
       map.showRoads(!q.blank);
       byDistance.value = q.blank || target.geom.type === 'Point';
 
-      const slackM = () => map.metres(window.matchMedia('(pointer: coarse)').matches ? 22 : 14);
-      const pick = (at: Position) => pickFeature(at, pack.features, target.kind, slackM());
+      // Show what a pointer is aiming at: the street it would choose (unnamed), or, where lighting
+      // candidates would give them away, the area that counts.
+      const aimAt = (at: Position, slackPx: number): Aim | undefined => {
+        const slackM = map.metres(slackPx);
+        if (byDistance.value) return { at, slackM };
+        const picked = pickFeature(at, pack.features, target.kind, slackM);
+        return picked && { at, slackM, picked };
+      };
+      const show = (aim: Aim | undefined) => {
+        const geom = aim && (aim.picked?.geom ?? circle(aim.at, reachM(target.kind, aim.slackM)));
+        map.highlight(geom ? [{ geom, color: PICK }] : []);
+      };
 
-      // With a mouse, show what a click would mean: the street it would choose (unnamed), or, where
-      // lighting candidates would give them away, the area that counts. Touch has no hover.
-      const hovers = window.matchMedia('(hover: hover)').matches;
-      const picks = hovers && !byDistance.value;
       let lit: GeoFeature | undefined;
-      if (hovers) {
-        map.onHover((at) => {
-          if (result.value) return;
-          if (byDistance.value) {
-            map.highlight(at ? [{ geom: circle(at, reachM(target.kind, slackM())), color: PICK }] : []);
-            return;
-          }
-          const next = at && pick(at);
-          if (next === lit) return;
-          lit = next;
-          map.highlight(lit ? [{ geom: lit.geom, color: PICK }] : []);
-        });
-      }
-
-      map.onTap((tap) => {
-        if (result.value) return;
-        const picked = picks ? pick(tap) : undefined;
-        if (picks && !picked) return; // nothing lit, nothing chosen
-        const grade = gradeTap(tap, target, pack.features, slackM(), q.blank, picked);
-        const answer: LocateAnswer = { ...grade, tap };
-        submit(answer);
-        void respond(tap, grade);
+      map.onHover((at) => {
+        // A finger's choice stays put until it's confirmed or moved.
+        if (result.value || held.value) return;
+        const aim = at && aimAt(at, MOUSE_PX);
+        if (aim?.picked && aim.picked === lit) return;
+        lit = aim?.picked;
+        show(aim);
       });
+
+      map.onTap((tap, touch) => {
+        if (result.value) return;
+        if (!touch) {
+          held.value = undefined;
+          const aim = aimAt(tap, MOUSE_PX);
+          if (aim) answerWith(aim); // nothing lit, nothing chosen
+          return;
+        }
+        // A finger has no hover, so the first tap shows what it hit and a second one, or Check, settles it.
+        touching.value = true;
+        const was = held.value;
+        const again =
+          was &&
+          (was.picked
+            ? pickFeature(tap, pack.features, target.kind, map.metres(FINGER_PX)) === was.picked
+            : distanceM(tap, circle(was.at, reachM(target.kind, was.slackM))) === 0);
+        if (again) return answerWith(was);
+        held.value = aimAt(tap, FINGER_PX);
+        show(held.value);
+      });
+      confirm = () => {
+        if (held.value && !result.value) answerWith(held.value);
+      };
+
+      function answerWith({ at, slackM, picked }: Aim) {
+        const grade = gradeTap(at, target, pack.features, slackM, q.blank, picked);
+        const answer: LocateAnswer = { ...grade, tap: at };
+        submit(answer);
+        void respond(at, grade);
+      }
 
       async function respond(tap: Position, g: TapGrade) {
         const hit = g.ok || g.hit === target.id ? undefined : feature(g.hit);
@@ -146,7 +186,7 @@ export default defineComponent({
       startClock();
     }
 
-    return { ...viewableUtils, ...questionUtils, question, result, byDistance, begin };
+    return { ...viewableUtils, ...questionUtils, question, result, byDistance, held, touching, begin, confirm: () => confirm() };
   },
 });
 </script>
