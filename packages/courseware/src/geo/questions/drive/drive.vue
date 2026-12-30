@@ -36,7 +36,7 @@ import { GeoDrive, GeoDriveAnswer } from './index';
 import { gradeDrive } from './grade';
 import GeoFrame from '../../components/GeoFrame.vue';
 import type { FrameResult, GeoStage } from '../../components/types';
-import { shuffled, useDigitKeys, useGeoCard } from '../../components/useGeoCard';
+import { shuffled, useDigitKeys, useEnterKey, useGeoCard } from '../../components/useGeoCard';
 import { BAD, GOOD, PICK } from '../../colors';
 import { labelOnRoute, labelPoint } from '../../geometry';
 import type { GeoFeature, GeoRoute } from '../../pack';
@@ -110,8 +110,9 @@ export default defineComponent({
 
     const ordinal = (id: string) => chosen.value.indexOf(id) + 1;
 
-    function check() {
-      if (!stage || !route || result.value || chosen.value.length !== need.value) return;
+    /** Returns whether there was an answer to check. */
+    function check(): boolean {
+      if (!stage || !route || result.value || chosen.value.length !== need.value) return false;
       const s = stage;
       const r = route;
       const { ok } = gradeDrive(chosen.value, r.roads);
@@ -132,7 +133,9 @@ export default defineComponent({
       result.value = { ok, text: `${ok ? 'Yes' : 'Not quite'}: ${way} (${r.km} km).` };
       const answer: GeoDriveAnswer = { chose: chosen.value, roads: r.roads };
       submit(answer);
+      return true;
     }
+    useEnterKey(check);
 
     return {
       ...viewableUtils,

@@ -30,6 +30,22 @@ export function useDigitKeys(press: (index: number) => void) {
   onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 }
 
+/** Enter submits. `submit` says whether it did; if not, Enter keeps its usual meaning. */
+export function useEnterKey(submit: () => boolean) {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof HTMLElement) {
+      if (e.target.closest('input, textarea, select')) return;
+      // The app's own buttons and links still work; a card button left focused by a click doesn't count.
+      if (e.target.closest('a, button') && !e.target.closest('.geo-frame')) return;
+    }
+    // Submitting may focus Next, and a held key would press it.
+    if (e.repeat || submit()) e.preventDefault();
+  };
+  onMounted(() => window.addEventListener('keydown', onKey));
+  onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+}
+
 export function shuffled<T>(items: T[]): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {
