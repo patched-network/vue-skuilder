@@ -23,8 +23,9 @@ export interface MapLabel {
 }
 
 export interface ZoneMap {
-  onTap(cb: (at: Position) => void): void;
-  /** pointer position as it moves; undefined when it leaves the map */
+  /** `touch`: by finger, so there was no hover beforehand to show what it would hit */
+  onTap(cb: (at: Position, touch: boolean) => void): void;
+  /** mouse position as it moves; undefined when it leaves the map */
   onHover(cb: (at: Position | undefined) => void): void;
   /** ground distance covered by `px` screen pixels at the current zoom */
   metres(px: number): number;
@@ -184,6 +185,16 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
       if (offset) marker.setOffset(offset);
     });
   };
+  // Per tap, not per device: a touchscreen laptop has both. Browsers follow a touch with imitation
+  // mouse events, which count as part of it.
+  let lastTouch = -Infinity;
+  const touched = () => {
+    lastTouch = performance.now();
+  };
+  el.addEventListener('touchstart', touched, { capture: true, passive: true });
+  el.addEventListener('touchend', touched, { capture: true, passive: true });
+  const byTouch = () => performance.now() - lastTouch < 700;
+
   // Zooming in makes room for labels that were left off.
   map.on('zoomend', arrangeLabels);
 
@@ -191,11 +202,15 @@ export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolea
 
   return {
     onTap(cb) {
-      map.on('click', (e: MapMouseEvent) => cb([e.lngLat.lng, e.lngLat.lat]));
+      map.on('click', (e: MapMouseEvent) => cb([e.lngLat.lng, e.lngLat.lat], byTouch()));
     },
     onHover(cb) {
-      map.on('mousemove', (e: MapMouseEvent) => cb([e.lngLat.lng, e.lngLat.lat]));
-      map.on('mouseout', () => cb(undefined));
+      map.on('mousemove', (e: MapMouseEvent) => {
+        if (!byTouch()) cb([e.lngLat.lng, e.lngLat.lat]);
+      });
+      map.on('mouseout', () => {
+        if (!byTouch()) cb(undefined);
+      });
     },
     metres(px) {
       const { width, height } = el.getBoundingClientRect();

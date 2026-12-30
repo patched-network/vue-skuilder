@@ -116,6 +116,16 @@ export default defineComponent({
   border-radius: 8px;
   overflow: hidden;
 }
+/* Phones: leave room under the prompt and options, clear of the session's timer. */
+@media (max-width: 600px) {
+  .geo-frame {
+    min-width: 82vw;
+  }
+  .geo-frame__map {
+    height: 44vh;
+    min-height: 240px;
+  }
+}
 .geo-ok {
   color: #2f8a4c;
 }
@@ -131,6 +141,13 @@ export default defineComponent({
   padding: 4px 14px;
   border: 1px solid currentColor;
   border-radius: 6px;
+}
+@media (pointer: coarse) {
+  .geo-button,
+  .geo-frame :slotted(.geo-button) {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
 }
 .geo-frame :slotted(.geo-button:disabled) {
   opacity: 0.4;
