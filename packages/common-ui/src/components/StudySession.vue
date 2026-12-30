@@ -84,6 +84,7 @@
 import { defineComponent, markRaw, PropType } from 'vue';
 import { ViewComponent } from '../composables';
 import { isQuestionView } from '../composables/CompositionViewable';
+import { isAway } from '../utils/attention';
 import HeatMap from './HeatMap.vue';
 import SkMouseTrap from './SkMouseTrap.vue';
 import { alertUser } from './SnackbarService';
@@ -275,7 +276,16 @@ export default defineComponent({
     console.log('[StudySession] InitSession completed in created hook');
   },
 
+  mounted() {
+    window.addEventListener('focus', this.syncClock);
+    window.addEventListener('blur', this.syncClock);
+    document.addEventListener('visibilitychange', this.syncClock);
+  },
+
   beforeUnmount() {
+    window.removeEventListener('focus', this.syncClock);
+    window.removeEventListener('blur', this.syncClock);
+    document.removeEventListener('visibilitychange', this.syncClock);
     // Torn down mid-session (route change, parent v-if) = abandoned.
     // `endSession` is idempotent, so a naturally-ended session keeps `closed`.
     if (this.sessionController && !this.sessionFinished) {
@@ -361,7 +371,18 @@ export default defineComponent({
       this.tick();
     },
 
+    /** The session clock runs only while the learner is here: page visible, window focused. */
+    syncClock() {
+      const away = isAway();
+      // Not before the session is ready: its record takes the planned length from the clock.
+      if (!this.sessionController || !this.sessionPrepared) return;
+      if (away) this.sessionController.pauseClock();
+      else this.sessionController.resumeClock();
+    },
+
     tick() {
+      // Also checked here: moving from an iframe to another window sends this page no blur event.
+      this.syncClock();
       this.timeRemaining = this.sessionController!.secondsRemaining;
 
       this.percentageRemaining =
