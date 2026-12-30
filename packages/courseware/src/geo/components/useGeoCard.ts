@@ -1,3 +1,4 @@
+import moment from 'moment';
 import { onBeforeUnmount, onMounted } from 'vue';
 import type { QuestionViewUtils, ViewableUtils } from '@vue-skuilder/common-ui';
 import type { Question } from '@vue-skuilder/common-ui';
@@ -10,7 +11,7 @@ export function useGeoCard<Q extends Question>(viewable: ViewableUtils, question
   return {
     /** The learner's clock starts when there's a map to look at. */
     startClock() {
-      viewable.startTime.value = viewable.startTime.value.clone().add(viewable.timeSpent.value);
+      viewable.startTime.value = moment.utc();
     },
     /** Record the answer now, but stay on the card until it asks to move on. */
     submit(answer: Answer) {

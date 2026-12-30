@@ -4,6 +4,7 @@ import moment from 'moment';
 import { customRef, ref, Ref } from 'vue';
 import { CardRecord, QuestionRecord } from '@vue-skuilder/db';
 import { HotKey } from '../utils/SkldrMouseTrap';
+import { awayMsSince, isAway } from '../utils/attention';
 import { Question } from './Displayable';
 import { ViewData, Answer } from '@vue-skuilder/common';
 
@@ -11,6 +12,7 @@ import { ViewData, Answer } from '@vue-skuilder/common';
 export interface ViewableUtils {
   startTime: Ref<moment.Moment>;
   hotKeys: Ref<HotKey[]>;
+  /** ms on the card so far, leaving out time the learner was in another window */
   timeSpent: Readonly<Ref<number>>;
   logger: ViewableLogger;
   getURL: (item: string, dataShapeIndex?: number) => string;
@@ -52,6 +54,7 @@ export function useViewable(
   componentName: string
 ): ViewableUtils {
   const startTime = ref(moment.utc());
+  isAway(); // time away is only known from the first time it's asked about
   const hotKeys = ref<HotKey[]>([]);
 
   const logger: ViewableLogger = {
@@ -66,7 +69,10 @@ export function useViewable(
   // Recomputed on every read. A computed caches its first read (moment.utc() isn't reactive),
   // so retries were recorded with the first attempt's time.
   const timeSpent = customRef<number>(() => ({
-    get: () => Math.abs(moment.utc().diff(startTime.value, 'milliseconds')),
+    get: () => {
+      const start = startTime.value.valueOf();
+      return Math.max(0, Date.now() - start - awayMsSince(start));
+    },
     set: () => {},
   }));
 
