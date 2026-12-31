@@ -175,7 +175,6 @@ export default defineComponent({
      * Determines the color of the timer based on time remaining
      */
     const timerColor = computed(() => {
-      if (studyPaused.value) return 'grey';
       return props.timeRemaining > 60 ? 'primary' : 'orange darken-3';
     });
 
