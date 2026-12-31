@@ -68,10 +68,7 @@ const collect = (items: { geom: Geometry | null; props?: Record<string, unknown>
  * MapLibre is loaded on first use, so courses without maps never fetch it.
  */
 export async function createZoneMap(el: HTMLElement, pack: GeoPack, dark: boolean): Promise<ZoneMap> {
-  const [{ default: maplibregl }] = await Promise.all([
-    import('maplibre-gl'),
-    import('maplibre-gl/dist/maplibre-gl.css'),
-  ]);
+  const { default: maplibregl } = await import('./maplibre');
   const c = dark ? DARK : LIGHT;
   const source = (data: Collection) => ({ type: 'geojson' as const, data });
   const { context } = pack;

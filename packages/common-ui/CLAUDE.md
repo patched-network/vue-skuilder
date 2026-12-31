@@ -63,7 +63,8 @@ Shared Vue 3 component library providing reusable UI components across vue-skuil
 
 ### Study Components
 - **StudySession**: Complete study session management
-- **StudySessionTimer**: Session timing and progress tracking
+- **StudySessionTimer**: Session time left; hover/tap to pause, "+1 min" while paused
+- **StudyPauseScrim**: Greys and blocks the study area while paused. Apps that place their own timer place this too
 - **HeatMap**: Progress visualization with calendar layout
 
 ### Content Rendering

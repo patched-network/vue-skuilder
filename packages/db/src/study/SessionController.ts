@@ -477,6 +477,8 @@ export class SessionController<TView = unknown> extends Loggable {
 
   private startTime: Date;
   private endTime: Date;
+  /** When the clock was paused (epoch ms); null while it runs. */
+  private _pausedAt: number | null = null;
   private _secondsRemaining: number;
   public get secondsRemaining(): number {
     return this._secondsRemaining;
@@ -577,7 +579,7 @@ export class SessionController<TView = unknown> extends Loggable {
   }
 
   private tick() {
-    this._secondsRemaining = Math.floor((this.endTime.valueOf() - Date.now()) / 1000);
+    this._secondsRemaining = Math.floor((this.endTime.valueOf() - (this._pausedAt ?? Date.now())) / 1000);
     // this.log(this.secondsRemaining);
 
     if (this._secondsRemaining <= 0) {
@@ -1217,6 +1219,18 @@ export class SessionController<TView = unknown> extends Loggable {
 
   public addTime(seconds: number) {
     this.endTime = new Date(this.endTime.valueOf() + 1000 * seconds);
+  }
+
+  /** Stop the session clock, e.g. while the learner is in another window. Idempotent. */
+  public pauseClock() {
+    this._pausedAt ??= Date.now();
+  }
+
+  /** Restart a paused clock with the time it had left. Idempotent. */
+  public resumeClock() {
+    if (this._pausedAt === null) return;
+    this.endTime = new Date(this.endTime.valueOf() + Date.now() - this._pausedAt);
+    this._pausedAt = null;
   }
 
   public get failedCount(): number {
