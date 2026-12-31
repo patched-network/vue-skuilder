@@ -12,7 +12,7 @@ import { ViewData, Answer } from '@vue-skuilder/common';
 export interface ViewableUtils {
   startTime: Ref<moment.Moment>;
   hotKeys: Ref<HotKey[]>;
-  /** ms on the card so far, leaving out time the learner was in another window */
+  /** ms on the card so far, leaving out time the learner was in another window or paused */
   timeSpent: Readonly<Ref<number>>;
   logger: ViewableLogger;
   getURL: (item: string, dataShapeIndex?: number) => string;

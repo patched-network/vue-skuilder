@@ -1,6 +1,9 @@
 // packages/common-ui/cypress/component/StudySessionTimer.cy.ts
 import StudySessionTimer from '../../src/components/StudySessionTimer.vue';
 
+const hover = () =>
+  cy.get('.timer-container').trigger('pointerenter', { eventConstructor: 'PointerEvent', pointerType: 'mouse' });
+
 describe('StudySessionTimer', () => {
   it('renders correctly with default props', () => {
     cy.mount(StudySessionTimer, {
@@ -14,7 +17,7 @@ describe('StudySessionTimer', () => {
     cy.get('[role="progressbar"]').should('exist');
 
     // Check for the formatted time text (visible in tooltip)
-    cy.get('[role="progressbar"]').trigger('mouseenter');
+    hover();
     cy.contains('3:00 left!').should('exist');
   });
 
@@ -30,11 +33,11 @@ describe('StudySessionTimer', () => {
     cy.get('[role="progressbar"]').should('have.class', 'text-orange');
 
     // Check for the time text
-    cy.get('[role="progressbar"]').trigger('mouseenter');
+    hover();
     cy.contains('30 seconds left!').should('exist');
   });
 
-  it('shows button on hover and emits add-time event when clicked', () => {
+  it('pauses from hover, and offers add time only while paused', () => {
     const onAddTime = cy.spy().as('onAddTime');
 
     cy.mount(StudySessionTimer, {
@@ -45,16 +48,17 @@ describe('StudySessionTimer', () => {
       },
     });
 
-    // Button should appear on hover
-    cy.get('[role="progressbar"]').trigger('mouseenter');
-    cy.get('button').should('be.visible');
+    hover();
+    cy.get('.timer-container .mdi-pause').should('be.visible');
+    cy.contains('+1 min').should('not.exist');
 
-    // Click should emit event
-    cy.get('button').click();
-    cy.get('@onAddTime').should('have.been.called');
+    cy.get('.timer-container').click();
+    cy.get('.timer-container .mdi-play').should('be.visible');
+    cy.contains('+1 min').click();
+    cy.get('@onAddTime').should('have.been.calledOnce');
   });
 
-  it('does not show button when time is zero', () => {
+  it('does not offer pause when time is zero', () => {
     cy.mount(StudySessionTimer, {
       props: {
         timeRemaining: 0,
@@ -62,9 +66,9 @@ describe('StudySessionTimer', () => {
       },
     });
 
-    // Even on hover, button should not appear
-    cy.get('.timer-container').trigger('mouseenter');
-    cy.get('button').should('not.exist');
+    hover();
+    cy.contains('00 seconds left!').should('exist');
+    cy.get('.timer-container .mdi-pause').should('not.exist');
   });
 
   it('displays correct percentage for progress indicator', () => {

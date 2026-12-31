@@ -25,7 +25,7 @@
       </slot>
     </div>
 
-    <div v-else ref="shadowWrapper" class="card-transition-container">
+    <div v-else ref="shadowWrapper" class="card-transition-container" :inert="studyPaused || undefined">
       <transition :name="transitionName" :mode="resolvedTransitionMode">
         <card-viewer
           v-if="view"
@@ -62,6 +62,7 @@
       <sk-tags-input :course-i-d="courseID" :card-i-d="cardID" />
     </div> -->
 
+    <study-pause-scrim v-if="!hideFooter && !sessionFinished" class="pause-scrim" />
     <v-row v-if="!hideFooter" align="center" class="footer-controls pa-5">
       <v-col cols="auto" class="d-flex flex-grow-0 mr-auto">
         <StudySessionTimer
@@ -84,10 +85,11 @@
 import { defineComponent, markRaw, PropType } from 'vue';
 import { ViewComponent } from '../composables';
 import { isQuestionView } from '../composables/CompositionViewable';
-import { isAway } from '../utils/attention';
+import { isAway, setStudyPaused, studyPaused } from '../utils/attention';
 import HeatMap from './HeatMap.vue';
 import SkMouseTrap from './SkMouseTrap.vue';
 import { alertUser } from './SnackbarService';
+import StudyPauseScrim from './StudyPauseScrim.vue';
 import StudySessionTimer from './StudySessionTimer.vue';
 import CardViewer from './cardRendering/CardViewer.vue';
 import SessionControllerDebug from './SessionControllerDebug.vue';
@@ -133,6 +135,7 @@ export default defineComponent({
 
   components: {
     CardViewer,
+    StudyPauseScrim,
     StudySessionTimer,
     SkMouseTrap,
     HeatMap,
@@ -193,6 +196,10 @@ export default defineComponent({
     'replan-requested',
   ],
 
+  setup() {
+    return { studyPaused };
+  },
+
   data() {
     return {
       // editTags: false,
@@ -219,6 +226,7 @@ export default defineComponent({
       intervalHandler: null as ReturnType<typeof setInterval> | null,
       cardType: '',
       debugMode: (window as any).debugMode === true,
+      focusBeforePause: null as HTMLElement | null,
     };
   },
 
@@ -235,6 +243,22 @@ export default defineComponent({
      */
     resolvedTransitionMode(): 'out-in' | 'in-out' | undefined {
       return this.transitionMode === 'default' ? undefined : this.transitionMode;
+    },
+  },
+
+  watch: {
+    studyPaused(on: boolean) {
+      this.syncClock();
+      // The card is inert while paused, which drops focus from e.g. a text input. Give it back after.
+      if (on) {
+        const el = document.activeElement;
+        const card = this.$refs.shadowWrapper as HTMLElement | undefined;
+        this.focusBeforePause = el instanceof HTMLElement && card?.contains(el) ? markRaw(el) : null;
+      } else {
+        const el = this.focusBeforePause;
+        this.focusBeforePause = null;
+        if (el) void this.$nextTick(() => el.focus());
+      }
     },
   },
 
@@ -286,6 +310,7 @@ export default defineComponent({
     window.removeEventListener('focus', this.syncClock);
     window.removeEventListener('blur', this.syncClock);
     document.removeEventListener('visibilitychange', this.syncClock);
+    setStudyPaused(false);
     // Torn down mid-session (route change, parent v-if) = abandoned.
     // `endSession` is idempotent, so a naturally-ended session keeps `closed`.
     if (this.sessionController && !this.sessionFinished) {
@@ -371,7 +396,7 @@ export default defineComponent({
       this.tick();
     },
 
-    /** The session clock runs only while the learner is here: page visible, window focused. */
+    /** The session clock runs only while the learner is here: page visible, window focused, not paused. */
     syncClock() {
       const away = isAway();
       // Not before the session is ready: its record takes the planned length from the clock.
@@ -688,6 +713,7 @@ export default defineComponent({
 
       console.log(`[StudySession] loading: ${JSON.stringify(card)}`);
       if (card === null) {
+        setStudyPaused(false);
         this.sessionFinished = true;
         this.$emit('session-finished', this.sessionRecord);
         return;
@@ -734,6 +760,11 @@ export default defineComponent({
   bottom: 0;
   background-color: var(--v-background); /* Match your app's background color */
   z-index: 100;
+}
+
+.pause-scrim {
+  position: fixed;
+  z-index: 99; /* under the footer, which holds the timer */
 }
 
 .footer-right {

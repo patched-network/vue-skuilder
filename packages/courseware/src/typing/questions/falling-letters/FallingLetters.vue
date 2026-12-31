@@ -61,7 +61,7 @@
 
 <script lang="ts">
 import { defineComponent, ref, computed, onMounted, onUnmounted, PropType } from 'vue';
-import { useViewable, useQuestionView } from '@vue-skuilder/common-ui';
+import { studyPaused, useViewable, useQuestionView } from '@vue-skuilder/common-ui';
 import { ViewData } from '@vue-skuilder/common';
 import { FallingLettersQuestion, Score } from './FallingLettersQuestion';
 import { Letter, Burst, Building } from './types';
@@ -169,6 +169,11 @@ export default defineComponent({
       });
 
     function tick(now: number) {
+      if (studyPaused.value) {
+        lastFrame = now;
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       // Clamp the step: after a background tab or a stall, carry on rather than jump.
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
@@ -244,6 +249,7 @@ export default defineComponent({
     onMounted(() => {
       window.addEventListener('keydown', onKeydown);
       countdownTimer = setInterval(() => {
+        if (studyPaused.value) return;
         countdown.value--;
         if (countdown.value <= 0) {
           if (countdownTimer) clearInterval(countdownTimer);

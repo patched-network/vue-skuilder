@@ -1,12 +1,23 @@
 /**
- * Whether the learner is here (page visible, window focused), and when they weren't. One record per
- * page, so every clock agrees on what counts as time away.
+ * Whether the learner is here (page visible, window focused, not paused), and when they weren't. One
+ * record per page, so every clock agrees on what counts as time away.
  */
+
+import { readonly, ref } from 'vue';
 
 const spans: { from: number; to: number }[] = [];
 let awayFrom: number | null = null;
 let hasBeenFocused = false;
 let listening = false;
+const paused = ref(false);
+
+/** Has the learner paused by hand? Coming back to the window doesn't undo it. */
+export const studyPaused = readonly(paused);
+
+export function setStudyPaused(on: boolean) {
+  paused.value = on;
+  sync();
+}
 
 function sync() {
   if (!listening) {
@@ -19,7 +30,7 @@ function sync() {
   hasBeenFocused ||= focused;
   // Some embedded web views may not report focus until first touched, so lack of it only counts
   // once it has been seen.
-  const away = document.hidden || (hasBeenFocused && !focused);
+  const away = paused.value || document.hidden || (hasBeenFocused && !focused);
   if (away) {
     awayFrom ??= Date.now();
   } else if (awayFrom !== null) {
